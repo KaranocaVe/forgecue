@@ -14,7 +14,7 @@
         </Grid.RowDefinitions>
 
         <!-- Clean Borderless Windows 11 24H2 Settings Header & Text-Only SelectorBar -->
-        <Grid Grid.Row="0" Margin="36,24,36,0">
+        <Grid x:Name="SettingsHeaderGrid" Grid.Row="0" Margin="36,24,36,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" MaxWidth="1000" />
                 <ColumnDefinition Width="Auto" />
@@ -27,36 +27,50 @@
                     Style="{StaticResource TitleTextBlockStyle}"
                     AutomationProperties.HeadingLevel="Level1" />
 
-                <SelectorBar
-                    x:Name="SettingsSelectorBar"
+                <ScrollViewer
                     Margin="-12,0,0,0"
-                    SelectionChanged="SettingsSelectorBar_SelectionChanged">
-                    <SelectorBarItem x:Name="GeneralTabItem" Text="General" Tag="general" IsSelected="True" />
-                    <SelectorBarItem x:Name="NotificationsTabItem" Text="Notifications" Tag="notifications" />
-                    <SelectorBarItem x:Name="FiltersTabItem" Text="Filters" Tag="filters" />
-                    <SelectorBarItem x:Name="AccountsTabItem" Text="Accounts" Tag="accounts" />
-                    <SelectorBarItem x:Name="AdvancedTabItem" Text="Advanced" Tag="advanced" />
-                </SelectorBar>
+                    HorizontalScrollMode="Auto"
+                    HorizontalScrollBarVisibility="Auto"
+                    VerticalScrollMode="Disabled"
+                    VerticalScrollBarVisibility="Disabled">
+                    <SelectorBar
+                        x:Name="SettingsSelectorBar"
+                        SelectionChanged="SettingsSelectorBar_SelectionChanged">
+                        <SelectorBarItem x:Name="GeneralTabItem" Text="General" Tag="general" IsSelected="True" />
+                        <SelectorBarItem x:Name="NotificationsTabItem" Text="Notifications" Tag="notifications" />
+                        <SelectorBarItem x:Name="FiltersTabItem" Text="Filters" Tag="filters" />
+                        <SelectorBarItem x:Name="AccountsTabItem" Text="Accounts" Tag="accounts" />
+                        <SelectorBarItem x:Name="AdvancedTabItem" Text="Advanced" Tag="advanced" />
+                    </SelectorBar>
+                </ScrollViewer>
             </StackPanel>
         </Grid>
 
-        <Grid Grid.Row="1" Margin="36,0,36,0">
+        <Grid x:Name="SettingsInfoBarGrid" Grid.Row="1" Margin="36,0,36,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" MaxWidth="1000" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
-            <InfoBar
-                x:Name="SettingsInfoBar"
-                Grid.Column="0"
-                Margin="0,10,0,0"
-                Visibility="Collapsed"
-                IsOpen="False"
-                IsClosable="True"
-                Closed="SettingsInfoBar_Closed" />
+            <StackPanel Grid.Column="0" Spacing="6">
+                <InfoBar
+                    x:Name="ReadOnlyConfigInfoBar"
+                    Margin="0,10,0,0"
+                    Visibility="Collapsed"
+                    IsOpen="False"
+                    IsClosable="False"
+                    Severity="Warning" />
+                <InfoBar
+                    x:Name="SettingsInfoBar"
+                    Margin="0,10,0,0"
+                    Visibility="Collapsed"
+                    IsOpen="False"
+                    IsClosable="True"
+                    Closed="SettingsInfoBar_Closed" />
+            </StackPanel>
         </Grid>
 
-        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
-            <Grid Margin="36,12,36,36">
+        <ScrollViewer x:Name="SettingsScrollViewer" Grid.Row="2" VerticalScrollBarVisibility="Auto">
+            <Grid x:Name="SettingsContentGrid" Margin="36,12,36,36">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" MaxWidth="1000" />
                     <ColumnDefinition Width="Auto" />
@@ -110,7 +124,7 @@
                                 </Grid>
 
                                 <!-- 4 Uniform Visual Window Preview Cards (System / Light / Dark / Dark dimmed) -->
-                                <Grid ColumnSpacing="8">
+                                <Grid x:Name="ThemePreviewGrid" ColumnSpacing="8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="*" />
@@ -129,6 +143,8 @@
                                         BorderThickness="0"
                                         HorizontalAlignment="Stretch"
                                         HorizontalContentAlignment="Stretch"
+                                        AutomationProperties.PositionInSet="1"
+                                        AutomationProperties.SizeOfSet="4"
                                         Click="ThemeCardButton_Click">
                                         <StackPanel Spacing="6">
                                             <Grid Height="72">
@@ -209,6 +225,8 @@
                                         BorderThickness="0"
                                         HorizontalAlignment="Stretch"
                                         HorizontalContentAlignment="Stretch"
+                                        AutomationProperties.PositionInSet="2"
+                                        AutomationProperties.SizeOfSet="4"
                                         Click="ThemeCardButton_Click">
                                         <StackPanel Spacing="6">
                                             <Grid Height="72">
@@ -270,6 +288,8 @@
                                         BorderThickness="0"
                                         HorizontalAlignment="Stretch"
                                         HorizontalContentAlignment="Stretch"
+                                        AutomationProperties.PositionInSet="3"
+                                        AutomationProperties.SizeOfSet="4"
                                         Click="ThemeCardButton_Click">
                                         <StackPanel Spacing="6">
                                             <Grid Height="72">
@@ -331,6 +351,8 @@
                                         BorderThickness="0"
                                         HorizontalAlignment="Stretch"
                                         HorizontalContentAlignment="Stretch"
+                                        AutomationProperties.PositionInSet="4"
+                                        AutomationProperties.SizeOfSet="4"
                                         Click="ThemeCardButton_Click">
                                         <StackPanel Spacing="6">
                                             <Grid Height="72">
@@ -695,10 +717,15 @@
                             <ToggleSwitch x:Name="HotKeyEnabledToggle" OnContent="On" OffContent="Off" Toggled="PlatformToggle_Toggled" />
                             <controls:SettingsExpander.Items>
                                 <controls:SettingsCard x:Name="HotKeyAccelCard" Header="Shortcut accelerator" Description="Example: Ctrl+Shift+G">
-                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <TextBox x:Name="HotKeyTextBox" Width="220" PlaceholderText="Ctrl+Shift+G" />
+                                    <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
+                                        <TextBox
+                                            x:Name="HotKeyTextBox"
+                                            MinWidth="160"
+                                            MaxWidth="220"
+                                            PlaceholderText="Ctrl+Shift+G"
+                                            KeyDown="HotKeyTextBox_KeyDown" />
                                         <Button x:Name="ApplyHotKeyButton" Content="Apply" Click="ApplyHotKey_Click" />
-                                    </StackPanel>
+                                    </controls:WrapPanel>
                                 </controls:SettingsCard>
                             </controls:SettingsExpander.Items>
                         </controls:SettingsExpander>
@@ -737,8 +764,12 @@
                                         <Button x:Name="AddIncludeButton" Content="Add" Style="{StaticResource AccentButtonStyle}" Click="AddIncludeToken_Click" />
                                     </controls:WrapPanel>
                                 </controls:SettingsCard>
-                                <controls:SettingsCard x:Name="ActiveIncludeCard" Header="Active include tokens">
-                                    <controls:WrapPanel x:Name="IncludeTokensPanel" HorizontalSpacing="6" VerticalSpacing="6" MaxWidth="520" />
+                                <controls:SettingsCard
+                                    x:Name="ActiveIncludeCard"
+                                    Header="Active include tokens"
+                                    ContentAlignment="Vertical"
+                                    HorizontalContentAlignment="Stretch">
+                                    <controls:WrapPanel x:Name="IncludeTokensPanel" HorizontalSpacing="6" VerticalSpacing="6" />
                                 </controls:SettingsCard>
                             </controls:SettingsExpander.Items>
                         </controls:SettingsExpander>
@@ -758,8 +789,12 @@
                                         <Button x:Name="AddExcludeButton" Content="Add" Style="{StaticResource AccentButtonStyle}" Click="AddExcludeToken_Click" />
                                     </controls:WrapPanel>
                                 </controls:SettingsCard>
-                                <controls:SettingsCard x:Name="ActiveExcludeCard" Header="Active exclude tokens">
-                                    <controls:WrapPanel x:Name="ExcludeTokensPanel" HorizontalSpacing="6" VerticalSpacing="6" MaxWidth="520" />
+                                <controls:SettingsCard
+                                    x:Name="ActiveExcludeCard"
+                                    Header="Active exclude tokens"
+                                    ContentAlignment="Vertical"
+                                    HorizontalContentAlignment="Stretch">
+                                    <controls:WrapPanel x:Name="ExcludeTokensPanel" HorizontalSpacing="6" VerticalSpacing="6" />
                                 </controls:SettingsCard>
                             </controls:SettingsExpander.Items>
                         </controls:SettingsExpander>
@@ -811,7 +846,7 @@
                             <controls:SettingsCard.HeaderIcon>
                                 <FontIcon Glyph="&#xE8A5;" />
                             </controls:SettingsCard.HeaderIcon>
-                            <StackPanel Orientation="Horizontal" Spacing="8">
+                            <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
                                 <TextBlock
                                     x:Name="ConfigPathText"
                                     MaxWidth="360"
@@ -822,7 +857,7 @@
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                     IsTextSelectionEnabled="True" />
                                 <Button x:Name="ReloadConfigButton" Content="Reload" Click="ReloadConfig_Click" />
-                            </StackPanel>
+                            </controls:WrapPanel>
                         </controls:SettingsCard>
 
                         <controls:SettingsCard
@@ -843,9 +878,14 @@
                                 <FontIcon Glyph="&#xE8B5;" />
                             </controls:SettingsCard.HeaderIcon>
                             <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
-                                <TextBox x:Name="GitifyImportPathBox" MinWidth="160" MaxWidth="220" PlaceholderText="C:\path\to\gitify-config.json" />
+                                <TextBox
+                                    x:Name="GitifyImportPathBox"
+                                    MinWidth="160"
+                                    MaxWidth="220"
+                                    PlaceholderText="C:\path\to\gitify-config.json"
+                                    TextChanged="GitifyImportPathBox_TextChanged" />
                                 <Button x:Name="BrowseGitifyButton" Content="Browse…" Click="BrowseGitify_Click" />
-                                <Button x:Name="ImportGitifyButton" Content="Import" Click="ImportGitify_Click" />
+                                <Button x:Name="ImportGitifyButton" Content="Import" IsEnabled="False" Click="ImportGitify_Click" />
                             </controls:WrapPanel>
                         </controls:SettingsCard>
 

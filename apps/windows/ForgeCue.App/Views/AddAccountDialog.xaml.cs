@@ -4,7 +4,9 @@ using ForgeCue.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.System;
 
 namespace ForgeCue.App.Views;
 
@@ -20,7 +22,9 @@ public sealed partial class AddAccountDialog : ContentDialog
     private string? _verificationUri;
     private bool _isOnStep2;
     private bool _populatingForm;
+    private bool _isClosed;
     private int _providerColumns = 3;
+    private int _copyCodeGeneration;
     private XamlRoot? _trackedXamlRoot;
 
     public CabiAccount? AddedAccount { get; private set; }
@@ -77,8 +81,17 @@ public sealed partial class AddAccountDialog : ContentDialog
             hostWidth = 1240.0;
         }
 
+        double hostHeight = XamlRoot?.Size.Height ?? 0;
+        if (hostHeight <= 0)
+        {
+            hostHeight = 760.0;
+        }
+
         double targetContentWidth = Math.Clamp(hostWidth - 96.0, 372.0, 660.0);
         DialogContentRoot.Width = targetContentWidth;
+
+        Step2ScrollViewer.MaxHeight = Math.Max(220.0, hostHeight - 240.0);
+        Step1ScrollViewer.MaxHeight = Math.Max(220.0, hostHeight - 300.0);
 
         int desiredColumns = targetContentWidth < 600.0 ? 2 : 3;
         if (desiredColumns != _providerColumns)
@@ -118,6 +131,14 @@ public sealed partial class AddAccountDialog : ContentDialog
             DialogInfoBar.Message = message;
             DialogInfoBar.Visibility = Visibility.Visible;
             DialogInfoBar.IsOpen = true;
+            DispatcherQueue?.TryEnqueue(() =>
+            {
+                if (!_isClosed && DialogInfoBar.Visibility == Visibility.Visible)
+                {
+                    DialogInfoBar.UpdateLayout();
+                    DialogInfoBar.StartBringIntoView();
+                }
+            });
         }
         else
         {
@@ -152,6 +173,7 @@ public sealed partial class AddAccountDialog : ContentDialog
         CopyDeviceCodeButton.Content = loc.Get("Action_CopyCode");
         OpenDeviceUrlButton.Content = loc.Get("Action_OpenVerificationUrl");
         DiscoverGhCliButton.Content = loc.Get("Action_DiscoverGhCli");
+        ConnectProgressText.Text = loc.Get("AddAccount_Connecting");
     }
 
     public void ShowStep1()
@@ -390,6 +412,7 @@ public sealed partial class AddAccountDialog : ContentDialog
             HostnameTextBox.Text = provider.DefaultHostname ?? string.Empty;
             HostnameTextBox.PlaceholderText = provider.HostnamePlaceholder;
             HostnameTextBox.IsReadOnly = !provider.HostnameEditable;
+            HostnameTextBox.IsEnabled = provider.HostnameEditable;
             UsernameTextBox.Text = string.Empty;
             TokenPasswordBox.Password = string.Empty;
 
@@ -421,9 +444,11 @@ public sealed partial class AddAccountDialog : ContentDialog
                 AuthModeSelectorBar.Items.Add(new SelectorBarItem { Text = loc.Get("Auth_GhCli"), Tag = "gh_cli" });
             }
 
-            AuthModeSelectorBar.Visibility = AuthModeSelectorBar.Items.Count > 1
+            Visibility authSwitcherVis = AuthModeSelectorBar.Items.Count > 1
                 ? Visibility.Visible
                 : Visibility.Collapsed;
+            AuthModeSelectorBar.Visibility = authSwitcherVis;
+            AuthModeScrollViewer.Visibility = authSwitcherVis;
         }
         finally
         {
@@ -491,6 +516,7 @@ public sealed partial class AddAccountDialog : ContentDialog
 
     private void ResetDeviceFlowUi()
     {
+        _copyCodeGeneration++;
         _verificationUri = null;
         DeviceCodeCard.Visibility = Visibility.Collapsed;
         DeviceUserCodeText.Text = string.Empty;
@@ -498,6 +524,21 @@ public sealed partial class AddAccountDialog : ContentDialog
         DevicePollRing.IsActive = false;
         StartDeviceFlowButton.IsEnabled = true;
         CancelDeviceFlowButton.Visibility = Visibility.Collapsed;
+        CopyDeviceCodeButton.Content = _controller.Loc.Get("Action_CopyCode");
+    }
+
+    private void SetConnectingBusy(bool busy)
+    {
+        ConnectProgressPanel.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        ConnectProgressRing.IsActive = busy;
+        BackToStep1Button.IsEnabled = !busy;
+        WizardBreadcrumbBar.IsEnabled = !busy;
+        AuthModeSelectorBar.IsEnabled = !busy;
+        HostnameTextBox.IsEnabled = !busy && (_selectedProvider?.HostnameEditable ?? true);
+        UsernameTextBox.IsEnabled = !busy;
+        TokenPasswordBox.IsEnabled = !busy;
+        DiscoverGhCliButton.IsEnabled = !busy;
+        GhCliAccountsList.IsEnabled = !busy;
     }
 
     private void UpdateAuthFormVisibility()
@@ -534,6 +575,7 @@ public sealed partial class AddAccountDialog : ContentDialog
         ContentDialogButtonClickDeferral deferral = args.GetDeferral();
         SetDialogInfoBar(false);
         IsPrimaryButtonEnabled = false;
+        SetConnectingBusy(true);
 
         AsyncHelper.SafeFireAndForget(
             () => ExecuteConnectPrimaryAsync(args),
@@ -544,6 +586,7 @@ public sealed partial class AddAccountDialog : ContentDialog
             },
             onFinally: () =>
             {
+                SetConnectingBusy(false);
                 IsPrimaryButtonEnabled = _isOnStep2 && _activeAuthMode != "device_flow";
                 deferral.Complete();
             });
@@ -562,6 +605,17 @@ public sealed partial class AddAccountDialog : ContentDialog
             CancelActiveOperation();
             _activeCts = new CancellationTokenSource();
             string host = HostnameTextBox.Text.Trim();
+            if (string.IsNullOrWhiteSpace(host))
+            {
+                host = _selectedProvider.DefaultHostname?.Trim() ?? string.Empty;
+            }
+
+            if (string.IsNullOrWhiteSpace(host))
+            {
+                args.Cancel = true;
+                SetDialogInfoBar(true, InfoBarSeverity.Warning, _controller.Loc.Get("AddAccount_HostnameRequired"));
+                return;
+            }
 
             if (_activeAuthMode == "public")
             {
@@ -587,6 +641,14 @@ public sealed partial class AddAccountDialog : ContentDialog
             }
             else
             {
+                if (_selectedProvider.CredentialRequirement == "basic_required" &&
+                    string.IsNullOrWhiteSpace(UsernameTextBox.Text))
+                {
+                    args.Cancel = true;
+                    SetDialogInfoBar(true, InfoBarSeverity.Warning, _controller.Loc.Get("AddAccount_UsernameRequired"));
+                    return;
+                }
+
                 if (string.IsNullOrWhiteSpace(TokenPasswordBox.Password))
                 {
                     args.Cancel = true;
@@ -614,11 +676,31 @@ public sealed partial class AddAccountDialog : ContentDialog
         }
     }
 
+    private void DeviceClientIdBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Enter && StartDeviceFlowButton.IsEnabled)
+        {
+            e.Handled = true;
+            TriggerStartDeviceFlow();
+        }
+    }
+
     private void StartDeviceFlow_Click(object sender, RoutedEventArgs e)
+    {
+        TriggerStartDeviceFlow();
+    }
+
+    private void TriggerStartDeviceFlow()
     {
         LocalizationService loc = _controller.Loc;
         SetDialogInfoBar(false);
         string host = HostnameTextBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(host))
+        {
+            host = !string.IsNullOrWhiteSpace(_selectedProvider?.DefaultHostname)
+                ? _selectedProvider.DefaultHostname.Trim()
+                : "github.com";
+        }
         string clientId = DeviceClientIdBox.Text.Trim();
         if (string.IsNullOrWhiteSpace(clientId))
         {
@@ -666,6 +748,14 @@ public sealed partial class AddAccountDialog : ContentDialog
             DeviceCodeCard.Visibility = Visibility.Visible;
             DevicePollRing.IsActive = true;
             DeviceFlowStatusText.Text = loc.Format("AddAccount_DeviceWaiting", _verificationUri);
+            DispatcherQueue?.TryEnqueue(() =>
+            {
+                if (!_isClosed && DeviceCodeCard.Visibility == Visibility.Visible)
+                {
+                    DeviceCodeCard.UpdateLayout();
+                    DeviceCodeCard.StartBringIntoView();
+                }
+            });
 
             ulong intervalSecs = Math.Max(1UL, session.Info.IntervalSecs);
             while (!ct.IsCancellationRequested)
@@ -718,12 +808,36 @@ public sealed partial class AddAccountDialog : ContentDialog
 
     private void CopyDeviceCode_Click(object sender, RoutedEventArgs e)
     {
-        if (!string.IsNullOrWhiteSpace(DeviceUserCodeText.Text))
+        if (string.IsNullOrWhiteSpace(DeviceUserCodeText.Text))
         {
-            var pkg = new DataPackage();
-            pkg.SetText(DeviceUserCodeText.Text);
-            Clipboard.SetContent(pkg);
+            return;
         }
+
+        var pkg = new DataPackage();
+        pkg.SetText(DeviceUserCodeText.Text);
+        Clipboard.SetContent(pkg);
+
+        int generation = ++_copyCodeGeneration;
+        var copiedContent = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Children =
+            {
+                new FontIcon { Glyph = FluentIconHelper.GlyphCheckMark, FontSize = 12, VerticalAlignment = VerticalAlignment.Center },
+                new TextBlock { Text = _controller.Loc.Get("Action_Copied"), VerticalAlignment = VerticalAlignment.Center },
+            },
+        };
+        CopyDeviceCodeButton.Content = copiedContent;
+
+        AsyncHelper.SafeFireAndForget(async () =>
+        {
+            await Task.Delay(1500);
+            if (!_isClosed && generation == _copyCodeGeneration)
+            {
+                CopyDeviceCodeButton.Content = _controller.Loc.Get("Action_CopyCode");
+            }
+        });
     }
 
     private void OpenDeviceUrl_Click(object sender, RoutedEventArgs e)
@@ -779,6 +893,8 @@ public sealed partial class AddAccountDialog : ContentDialog
 
     private void ContentDialog_Closing(ContentDialog sender, ContentDialogClosingEventArgs args)
     {
+        _isClosed = true;
+        _copyCodeGeneration++;
         Loaded -= AddAccountDialog_Loaded;
         ActualThemeChanged -= AddAccountDialog_ActualThemeChanged;
         if (_trackedXamlRoot is not null)

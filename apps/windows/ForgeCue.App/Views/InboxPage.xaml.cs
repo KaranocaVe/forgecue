@@ -17,11 +17,16 @@ public sealed partial class InboxPage : Page
 
     private AppStateController? _controller;
     private NotificationItemViewModel? _selectedItem;
+    private ItemsStackPanel? _inboxItemsPanel;
     private bool _narrowShowingDetail;
     private bool _suppressSelectionChanged;
     private bool _updatingInfoBar;
+    private bool _requestedDarkDimmed;
     private bool _darkDimmedApplied;
+    private double _lastAppliedLabelColumnWidth = 168.0;
     private string? _lastLocalizedLanguage;
+    private string? _lastViewScopeKey;
+    private string? _emptyStateAction;
     private bool? _lastDetailEmptyNoAccounts;
     private string? _activeBannerSignature;
     private string? _dismissedBannerSignature;
@@ -33,12 +38,42 @@ public sealed partial class InboxPage : Page
     public InboxPage()
     {
         InitializeComponent();
-        Loaded += (_, _) => UpdateNarrowPaneVisibility();
+        Loaded += (_, _) =>
+        {
+            UpdateNarrowPaneVisibility();
+            UpdateStickyGroupHeaders();
+        };
         SizeChanged += InboxPage_SizeChanged;
+        ActualThemeChanged += InboxPage_ActualThemeChanged;
+    }
+
+    private void InboxPage_ActualThemeChanged(FrameworkElement sender, object args)
+    {
+        ApplyDarkDimmedSurface(_requestedDarkDimmed);
+        if (_controller is not null)
+        {
+            RefreshView();
+        }
+    }
+
+    private void InboxItemsPanel_Loaded(object sender, RoutedEventArgs e)
+    {
+        _inboxItemsPanel = sender as ItemsStackPanel;
+        UpdateStickyGroupHeaders();
+    }
+
+    private void UpdateStickyGroupHeaders()
+    {
+        ItemsStackPanel? panel = _inboxItemsPanel ?? NotificationListView.ItemsPanelRoot as ItemsStackPanel;
+        if (panel is not null)
+        {
+            panel.AreStickyGroupHeadersEnabled = _controller?.Config.Ui.StickyRepositoryHeaders ?? true;
+        }
     }
 
     public void ApplyDarkDimmedSurface(bool isDarkDimmed)
     {
+        _requestedDarkDimmed = isDarkDimmed;
         bool effectiveDimmed = isDarkDimmed && !FluentIconHelper.IsHighContrast();
         if (effectiveDimmed == _darkDimmedApplied)
         {
@@ -181,10 +216,18 @@ public sealed partial class InboxPage : Page
         SyncMenuFlyoutCheckmarks();
         UpdateHeaderTitle();
         UpdateStatusInfoBar();
+        UpdateStickyGroupHeaders();
 
         bool canMarkAllDone = _controller.HasAnyNonDestructiveDoneAccount;
         MarkAllDoneMenuItem.IsEnabled = canMarkAllDone;
         MarkAllDoneMenuItem.Visibility = canMarkAllDone ? Visibility.Visible : Visibility.Collapsed;
+
+        string scopeKey = $"{_controller.ActiveCategory}|{_controller.ActiveAccountId}|{_controller.ActiveRepository}|{_controller.SearchQuery}|{_controller.GroupBy}|{_controller.SortOrder}|{_controller.ShowRead}";
+        bool sameScope = string.Equals(scopeKey, _lastViewScopeKey, StringComparison.Ordinal);
+        _lastViewScopeKey = scopeKey;
+
+        ScrollViewer? listScrollViewer = FindDescendant<ScrollViewer>(NotificationListView);
+        double savedVerticalOffset = sameScope ? (listScrollViewer?.VerticalOffset ?? 0.0) : 0.0;
 
         bool isDark = _controller.IsDarkTheme;
         List<NotificationGroupViewModel> groups = _controller.QueryCurrentGroups(isDarkOverride: isDark);
@@ -207,21 +250,7 @@ public sealed partial class InboxPage : Page
         {
             NotificationListView.Visibility = Visibility.Collapsed;
             EmptyStatePanel.Visibility = Visibility.Visible;
-            if (_controller.Snapshot.Accounts.Count == 0)
-            {
-                EmptyStateIcon.Glyph = "\uE710";
-                EmptyStateTitle.Text = _controller.Loc.Get("Empty_NoAccountsTitle");
-                EmptyStateSubtitle.Text = _controller.Loc.Get("Empty_NoAccountsSubtitle");
-                EmptyStateCtaButton.Content = _controller.Loc.Get("Nav_AddAccount");
-                EmptyStateCtaButton.Visibility = Visibility.Visible;
-            }
-            else
-            {
-                EmptyStateIcon.Glyph = FluentIconHelper.GlyphStatusCheck;
-                EmptyStateTitle.Text = _controller.Loc.Get("Empty_AllCaughtUpTitle");
-                EmptyStateSubtitle.Text = _controller.Loc.Get("Empty_AllCaughtUpSubtitle");
-                EmptyStateCtaButton.Visibility = Visibility.Collapsed;
-            }
+            ApplyEmptyStatePresentation(_controller);
 
             SetSelectedItemProgrammatically(null);
             _selectedItem = null;
@@ -234,12 +263,17 @@ public sealed partial class InboxPage : Page
         NotificationListView.Visibility = Visibility.Visible;
         EmptyStatePanel.Visibility = Visibility.Collapsed;
 
-        NotificationItemViewModel? nextSelection = null;
-        if (!string.IsNullOrEmpty(priorKey))
+        NotificationItemViewModel? matchedPrior = !string.IsNullOrEmpty(priorKey)
+            ? groups.SelectMany(g => g).FirstOrDefault(i => i.CompositeKey == priorKey)
+            : null;
+
+        if (!string.IsNullOrEmpty(priorKey) && matchedPrior is null && _narrowShowingDetail)
         {
-            nextSelection = groups.SelectMany(g => g).FirstOrDefault(i => i.CompositeKey == priorKey);
+            // Selected item vanished during sync/triage in narrow mode: return cleanly to list.
+            _narrowShowingDetail = false;
         }
-        nextSelection ??= groups.SelectMany(g => g).FirstOrDefault();
+
+        NotificationItemViewModel? nextSelection = matchedPrior ?? groups.SelectMany(g => g).FirstOrDefault();
 
         if (nextSelection is not null)
         {
@@ -254,6 +288,99 @@ public sealed partial class InboxPage : Page
             _narrowShowingDetail = false;
             UpdateNarrowPaneVisibility();
         }
+
+        if (sameScope && savedVerticalOffset > 0.5)
+        {
+            double offsetToRestore = savedVerticalOffset;
+            DispatcherQueue?.TryEnqueue(() =>
+            {
+                FindDescendant<ScrollViewer>(NotificationListView)
+                    ?.ChangeView(null, offsetToRestore, null, disableAnimation: true);
+            });
+        }
+        else if (!sameScope)
+        {
+            DispatcherQueue?.TryEnqueue(() =>
+            {
+                FindDescendant<ScrollViewer>(NotificationListView)
+                    ?.ChangeView(null, 0, null, disableAnimation: true);
+            });
+        }
+    }
+
+    private void ApplyEmptyStatePresentation(AppStateController controller)
+    {
+        LocalizationService loc = controller.Loc;
+        CabiStateSnapshot snap = controller.Snapshot;
+        bool isOffline = !snap.IsOnline || string.Equals(snap.Status, "offline", StringComparison.OrdinalIgnoreCase);
+
+        if (snap.Accounts.Count == 0)
+        {
+            EmptyStateIcon.Glyph = "\uE710";
+            EmptyStateTitle.Text = loc.Get("Empty_NoAccountsTitle");
+            EmptyStateSubtitle.Text = loc.Get("Empty_NoAccountsSubtitle");
+            EmptyStateCtaButton.Content = loc.Get("Nav_AddAccount");
+            ApplyEmptyStateButtonStyle(isAccent: true);
+            EmptyStateCtaButton.Visibility = Visibility.Visible;
+            _emptyStateAction = "add_account";
+        }
+        else if (isOffline && !controller.HasActiveSearchOrViewFilter)
+        {
+            EmptyStateIcon.Glyph = FluentIconHelper.GlyphWarning;
+            EmptyStateTitle.Text = loc.Get("Empty_OfflineTitle");
+            EmptyStateSubtitle.Text = loc.Get("Empty_OfflineSubtitle");
+            EmptyStateCtaButton.Content = loc.Get("Action_Retry");
+            ApplyEmptyStateButtonStyle(isAccent: false);
+            EmptyStateCtaButton.Visibility = Visibility.Visible;
+            _emptyStateAction = "retry";
+        }
+        else if (controller.HasActiveSearchOrViewFilter)
+        {
+            EmptyStateIcon.Glyph = "\uE721";
+            EmptyStateTitle.Text = loc.Get("Empty_NoMatchesTitle");
+            EmptyStateSubtitle.Text = loc.Get("Empty_NoMatchesSubtitle");
+            EmptyStateCtaButton.Content = loc.Get("Action_ClearFilters");
+            ApplyEmptyStateButtonStyle(isAccent: false);
+            EmptyStateCtaButton.Visibility = Visibility.Visible;
+            _emptyStateAction = "clear_filters";
+        }
+        else
+        {
+            EmptyStateIcon.Glyph = FluentIconHelper.GlyphStatusCheck;
+            EmptyStateTitle.Text = loc.Get("Empty_AllCaughtUpTitle");
+            EmptyStateSubtitle.Text = loc.Get("Empty_InboxZeroSubtitle");
+            EmptyStateCtaButton.Visibility = Visibility.Collapsed;
+            _emptyStateAction = null;
+        }
+    }
+
+    private void ApplyEmptyStateButtonStyle(bool isAccent)
+    {
+        string key = isAccent ? "AccentButtonStyle" : "DefaultButtonStyle";
+        if (Application.Current?.Resources.TryGetValue(key, out object? res) == true && res is Style style)
+        {
+            EmptyStateCtaButton.Style = style;
+        }
+    }
+
+    private static T? FindDescendant<T>(DependencyObject? root) where T : DependencyObject
+    {
+        if (root is null) return null;
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, i);
+            if (child is T typed)
+            {
+                return typed;
+            }
+            T? nested = FindDescendant<T>(child);
+            if (nested is not null)
+            {
+                return nested;
+            }
+        }
+        return null;
     }
 
     private void ApplyLocalizedChrome()
@@ -334,7 +461,7 @@ public sealed partial class InboxPage : Page
         DetailBotBadgeText.Text = loc.Get("Badge_Bot");
         NarrowBackButtonText.Text = loc.Get("Detail_BackToList");
 
-        DetailCtxLabelColumn.Width = new GridLength(loc.IsCompactScript ? 116.0 : 168.0);
+        DetailCtxLabelColumn.Width = new GridLength(ComputeDetailLabelColumnWidth());
         DetailCtxRepoLabel.Text = loc.Get("Detail_Ctx_Repository");
         DetailCtxAccountLabel.Text = loc.Get("Detail_Ctx_Account");
         DetailCtxReasonLabel.Text = loc.Get("Detail_Ctx_Reason");
@@ -477,41 +604,68 @@ public sealed partial class InboxPage : Page
         UpdateNarrowPaneVisibility();
     }
 
+    private double ComputeDetailLabelColumnWidth()
+    {
+        bool isCompactScript = _controller?.Loc.IsCompactScript ?? false;
+        if (isCompactScript)
+        {
+            return 116.0;
+        }
+
+        double availableDetailWidth = ActualWidth > 0 && ActualWidth < NarrowThresholdWidth
+            ? ActualWidth
+            : (ActualWidth > 0 ? Math.Max(0, ActualWidth - Math.Clamp(ActualWidth * 0.38, 280.0, 364.0) - 28.0) : 640.0);
+
+        return availableDetailWidth < 460.0 ? 120.0 : 168.0;
+    }
+
     private void UpdateNarrowPaneVisibility()
     {
         bool isNarrow = ActualWidth > 0 && ActualWidth < NarrowThresholdWidth;
+        double labelColWidth = ComputeDetailLabelColumnWidth();
+        bool labelWidthChanged = Math.Abs(labelColWidth - _lastAppliedLabelColumnWidth) > 0.5;
+        _lastAppliedLabelColumnWidth = labelColWidth;
+        DetailCtxLabelColumn.Width = new GridLength(labelColWidth);
+
         if (!isNarrow)
         {
             _narrowShowingDetail = false;
-            MasterColumn.Width = new GridLength(364);
+            double masterWidth = ActualWidth > 0 ? Math.Clamp(ActualWidth * 0.38, 280.0, 364.0) : 364.0;
+            MasterColumn.Width = new GridLength(masterWidth);
             GutterColumn.Width = new GridLength(8);
             DetailColumn.Width = new GridLength(1, GridUnitType.Star);
             MasterPane.Visibility = Visibility.Visible;
             DetailPane.Visibility = Visibility.Visible;
             NarrowBackButton.Visibility = Visibility.Collapsed;
             DetailDocumentPanel.Padding = new Thickness(24, 14, 24, 16);
-            return;
-        }
-
-        DetailDocumentPanel.Padding = new Thickness(16, 14, 16, 20);
-
-        if (_narrowShowingDetail && _selectedItem is not null)
-        {
-            MasterColumn.Width = new GridLength(0);
-            GutterColumn.Width = new GridLength(0);
-            DetailColumn.Width = new GridLength(1, GridUnitType.Star);
-            MasterPane.Visibility = Visibility.Collapsed;
-            DetailPane.Visibility = Visibility.Visible;
-            NarrowBackButton.Visibility = Visibility.Visible;
         }
         else
         {
-            MasterColumn.Width = new GridLength(1, GridUnitType.Star);
-            GutterColumn.Width = new GridLength(0);
-            DetailColumn.Width = new GridLength(0);
-            MasterPane.Visibility = Visibility.Visible;
-            DetailPane.Visibility = Visibility.Collapsed;
-            NarrowBackButton.Visibility = Visibility.Collapsed;
+            DetailDocumentPanel.Padding = new Thickness(16, 14, 16, 20);
+
+            if (_narrowShowingDetail && _selectedItem is not null)
+            {
+                MasterColumn.Width = new GridLength(0);
+                GutterColumn.Width = new GridLength(0);
+                DetailColumn.Width = new GridLength(1, GridUnitType.Star);
+                MasterPane.Visibility = Visibility.Collapsed;
+                DetailPane.Visibility = Visibility.Visible;
+                NarrowBackButton.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                MasterColumn.Width = new GridLength(1, GridUnitType.Star);
+                GutterColumn.Width = new GridLength(0);
+                DetailColumn.Width = new GridLength(0);
+                MasterPane.Visibility = Visibility.Visible;
+                DetailPane.Visibility = Visibility.Collapsed;
+                NarrowBackButton.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        if (labelWidthChanged && _selectedItem is not null)
+        {
+            RenderDetail(_selectedItem);
         }
     }
 }

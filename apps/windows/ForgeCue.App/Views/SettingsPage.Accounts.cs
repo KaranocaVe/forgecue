@@ -10,6 +10,9 @@ namespace ForgeCue.App.Views;
 
 public sealed partial class SettingsPage
 {
+    private readonly HashSet<string> _expandedAccountIds = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _seenAccountIds = new(StringComparer.Ordinal);
+
     private static string BuildAccountsSignature(List<CabiAccount> accounts, string lang)
     {
         var sb = new StringBuilder(accounts.Count * 96 + 16);
@@ -46,6 +49,10 @@ public sealed partial class SettingsPage
         string offText = loc.Get("Toggle_Off");
 
         List<CabiAccount> accounts = _controller.Snapshot.Accounts;
+        HashSet<string> activeIds = accounts.Select(static a => a.Id).ToHashSet(StringComparer.Ordinal);
+        _expandedAccountIds.IntersectWith(activeIds);
+        _seenAccountIds.IntersectWith(activeIds);
+
         if (accounts.Count == 0)
         {
             AccountsSummaryText.Text = loc.Get("Settings_Accounts_Empty");
@@ -76,14 +83,21 @@ public sealed partial class SettingsPage
                 scopeHint = $" · {missingLabel}{cliHint}";
             }
 
+            if (_seenAccountIds.Add(acct.Id) && accounts.Count <= 2)
+            {
+                _expandedAccountIds.Add(acct.Id);
+            }
+
             string localizedMethod = LocalizeAuthMethod(acct.MethodSlug, acct.MethodCompact, loc);
             var expander = new SettingsExpander
             {
                 Header = $"{providerName} — {accountHandle}{primaryTag}",
                 Description = $"{cleanHost} · {localizedMethod}{scopeHint}",
                 HeaderIcon = FluentIconHelper.CreateProviderIconElement(acct.Forge, string.Empty),
-                IsExpanded = accounts.Count <= 2,
+                IsExpanded = _expandedAccountIds.Contains(acct.Id),
             };
+            expander.Expanded += (_, _) => _expandedAccountIds.Add(captured.Id);
+            expander.Collapsed += (_, _) => _expandedAccountIds.Remove(captured.Id);
 
             // Create all three delivery policy controls first so every handler reads live sibling state.
             var badgeToggle = new ToggleSwitch { IsOn = acct.IncludeInBadge, OnContent = onText, OffContent = offText };
@@ -177,10 +191,10 @@ public sealed partial class SettingsPage
                     webNotifBtn.Click += (_, _) => AppStateController.OpenExternalUrl(urls.Notifications);
                     actionPanel.Children.Add(webNotifBtn);
                 }
-                if (!string.IsNullOrWhiteSpace(urls.Settings))
+                if (!string.IsNullOrWhiteSpace(urls.PatSettings))
                 {
                     var webSettingsBtn = new Button { Content = loc.Get("Action_TokenSettings") };
-                    webSettingsBtn.Click += (_, _) => AppStateController.OpenExternalUrl(urls.Settings);
+                    webSettingsBtn.Click += (_, _) => AppStateController.OpenExternalUrl(urls.PatSettings);
                     actionPanel.Children.Add(webSettingsBtn);
                 }
             }

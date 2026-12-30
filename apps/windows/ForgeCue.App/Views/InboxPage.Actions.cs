@@ -9,6 +9,8 @@ namespace ForgeCue.App.Views;
 
 public sealed partial class InboxPage
 {
+    private int _copyLinkGeneration;
+
     /* ---- Hover Quick-Action Helpers ---- */
 
     private void GroupHeader_PointerEntered(object sender, PointerRoutedEventArgs e)
@@ -17,6 +19,16 @@ public sealed partial class InboxPage
     }
 
     private void GroupHeader_PointerExited(object sender, PointerRoutedEventArgs e)
+    {
+        SetTaggedChildVisible(sender as DependencyObject, "GroupHoverActions", visible: false);
+    }
+
+    private void GroupHeader_DataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
+    {
+        SetTaggedChildVisible(sender, "GroupHoverActions", visible: false);
+    }
+
+    private void GroupHeader_Unloaded(object sender, RoutedEventArgs e)
     {
         SetTaggedChildVisible(sender as DependencyObject, "GroupHoverActions", visible: false);
     }
@@ -31,13 +43,22 @@ public sealed partial class InboxPage
         SetTaggedChildVisible(sender as DependencyObject, "RowHoverActions", visible: false);
     }
 
+    private void ListRow_DataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
+    {
+        SetTaggedChildVisible(sender, "RowHoverActions", visible: false);
+    }
+
+    private void ListRow_Unloaded(object sender, RoutedEventArgs e)
+    {
+        SetTaggedChildVisible(sender as DependencyObject, "RowHoverActions", visible: false);
+    }
+
     private static void SetTaggedChildVisible(DependencyObject? parent, string tag, bool visible)
     {
         FrameworkElement? child = FindChildByTag(parent, tag);
         if (child is not null)
         {
-            child.Opacity = visible ? 1.0 : 0.0;
-            child.IsHitTestVisible = visible;
+            child.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         }
     }
 
@@ -64,7 +85,7 @@ public sealed partial class InboxPage
     {
         if (sender is SwipeControl swipe)
         {
-            UpdateSwipeRightItems(swipe);
+            UpdateSwipeItems(swipe);
         }
     }
 
@@ -72,26 +93,84 @@ public sealed partial class InboxPage
     {
         if (sender is SwipeControl swipe)
         {
-            UpdateSwipeRightItems(swipe);
+            SetTaggedChildVisible(swipe, "RowHoverActions", visible: false);
+            UpdateSwipeItems(swipe);
         }
     }
 
-    private void UpdateSwipeRightItems(SwipeControl swipeControl)
+    private void RowSwipeControl_Unloaded(object sender, RoutedEventArgs e)
     {
-        if (swipeControl.DataContext is NotificationItemViewModel item && item.SupportsDone)
+        if (sender is SwipeControl swipe)
         {
-            var items = new SwipeItems { Mode = SwipeMode.Execute };
-            var doneItem = new SwipeItem
+            SetTaggedChildVisible(swipe, "RowHoverActions", visible: false);
+            DetachSwipeHandlers(swipe);
+            swipe.LeftItems = null;
+            swipe.RightItems = null;
+        }
+    }
+
+    private void DetachSwipeHandlers(SwipeControl swipeControl)
+    {
+        if (swipeControl.LeftItems is not null)
+        {
+            foreach (SwipeItem existing in swipeControl.LeftItems)
             {
-                Text = item.DoneActionLabel,
-                IconSource = item.DoneIconSource,
-            };
-            doneItem.Invoked += SwipeMarkDone_Invoked;
-            items.Add(doneItem);
-            swipeControl.RightItems = items;
+                existing.Invoked -= SwipeMarkRead_Invoked;
+            }
+        }
+
+        if (swipeControl.RightItems is not null)
+        {
+            foreach (SwipeItem existing in swipeControl.RightItems)
+            {
+                existing.Invoked -= SwipeMarkDone_Invoked;
+            }
+        }
+    }
+
+    private void UpdateSwipeItems(SwipeControl swipeControl)
+    {
+        DetachSwipeHandlers(swipeControl);
+
+        if (swipeControl.DataContext is NotificationItemViewModel item)
+        {
+            if (item.Unread)
+            {
+                var leftItems = new SwipeItems { Mode = SwipeMode.Execute };
+                var readItem = new SwipeItem
+                {
+                    Text = item.MarkReadLabel,
+                    IconSource = new FontIconSource { Glyph = FluentIconHelper.GlyphRead },
+                };
+                readItem.Invoked += SwipeMarkRead_Invoked;
+                leftItems.Add(readItem);
+                swipeControl.LeftItems = leftItems;
+            }
+            else
+            {
+                swipeControl.LeftItems = null;
+            }
+
+            if (item.SupportsDone)
+            {
+                var rightItems = new SwipeItems { Mode = SwipeMode.Execute };
+                var doneItem = new SwipeItem
+                {
+                    Text = item.DoneActionLabel,
+                    IconSource = item.DoneIconSource,
+                };
+                doneItem.Invoked += SwipeMarkDone_Invoked;
+                rightItems.Add(doneItem);
+                swipeControl.RightItems = rightItems;
+            }
+            else
+            {
+                swipeControl.RightItems = null;
+            }
         }
         else
         {
+            swipeControl.LeftItems = null;
             swipeControl.RightItems = null;
         }
     }
@@ -104,12 +183,8 @@ public sealed partial class InboxPage
 
         if (NotificationListView.SelectedItem is NotificationItemViewModel item)
         {
+            // In narrow mode, SelectionChanged only tracks selection; detail opens on explicit ItemClick.
             RenderDetail(item);
-            if (ActualWidth > 0 && ActualWidth < NarrowThresholdWidth)
-            {
-                _narrowShowingDetail = true;
-                UpdateNarrowPaneVisibility();
-            }
         }
     }
 
@@ -164,6 +239,18 @@ public sealed partial class InboxPage
     {
         _narrowShowingDetail = false;
         UpdateNarrowPaneVisibility();
+        DispatcherQueue?.TryEnqueue(() =>
+        {
+            if (NotificationListView.SelectedItem is not null &&
+                NotificationListView.ContainerFromItem(NotificationListView.SelectedItem) is Control container)
+            {
+                container.Focus(FocusState.Programmatic);
+            }
+            else
+            {
+                NotificationListView.Focus(FocusState.Programmatic);
+            }
+        });
     }
 
     /* ---- Guarded Async Action Handlers (Zero Unguarded async void) ---- */
@@ -360,6 +447,16 @@ public sealed partial class InboxPage
         }
     }
 
+    private void ResetCopyLinkFeedback()
+    {
+        _copyLinkGeneration++;
+        DetailCopyLinkIcon.Glyph = FluentIconHelper.GlyphCopy;
+        if (_controller is not null)
+        {
+            ToolTipService.SetToolTip(DetailCopyLinkButton, _controller.Loc.Get("Action_CopyLink"));
+        }
+    }
+
     private void DetailCopyLink_Click(object sender, RoutedEventArgs e)
     {
         if (_controller is null || _selectedItem is not NotificationItemViewModel item)
@@ -367,11 +464,12 @@ public sealed partial class InboxPage
             return;
         }
 
+        int generation = ++_copyLinkGeneration;
         RunControllerAction(async () =>
         {
             if (_controller is null) return;
             bool copied = await _controller.CopyNotificationLinkAsync(item);
-            if (!copied)
+            if (!copied || generation != _copyLinkGeneration)
             {
                 return;
             }
@@ -379,7 +477,7 @@ public sealed partial class InboxPage
             DetailCopyLinkIcon.Glyph = FluentIconHelper.GlyphCheckMark;
             ToolTipService.SetToolTip(DetailCopyLinkButton, _controller.Loc.Get("Action_Copied"));
             await Task.Delay(1500);
-            if (_controller is not null)
+            if (_controller is not null && generation == _copyLinkGeneration)
             {
                 DetailCopyLinkIcon.Glyph = FluentIconHelper.GlyphCopy;
                 ToolTipService.SetToolTip(DetailCopyLinkButton, _controller.Loc.Get("Action_CopyLink"));
@@ -415,8 +513,22 @@ public sealed partial class InboxPage
         }
     }
 
-    private void EmptyStateAddAccount_Click(object sender, RoutedEventArgs e)
+    private void EmptyStateCtaButton_Click(object sender, RoutedEventArgs e)
     {
-        AddAccountRequested?.Invoke();
+        switch (_emptyStateAction)
+        {
+            case "add_account":
+                AddAccountRequested?.Invoke();
+                break;
+            case "clear_filters":
+                _controller?.ClearSearchAndFilters();
+                break;
+            case "retry":
+                if (_controller is not null)
+                {
+                    RunControllerAction(() => _controller.RefreshAsync(force: true));
+                }
+                break;
+        }
     }
 }

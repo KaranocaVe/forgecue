@@ -84,19 +84,27 @@ public sealed partial class SettingsPage
             _ => "SYSTEM",
         };
 
-        SetThemeCardActive(ThemeActiveRingSystem, ThemePreviewBorderSystem, ThemeCardLabelSystem, normalized == "SYSTEM");
-        SetThemeCardActive(ThemeActiveRingLight, ThemePreviewBorderLight, ThemeCardLabelLight, normalized == "LIGHT");
-        SetThemeCardActive(ThemeActiveRingDark, ThemePreviewBorderDark, ThemeCardLabelDark, normalized == "DARK");
-        SetThemeCardActive(ThemeActiveRingDarkDimmed, ThemePreviewBorderDarkDimmed, ThemeCardLabelDarkDimmed, normalized == "DARK_DIMMED");
+        string selectedStatus = _controller?.Loc.Get("Accessibility_Selected") ?? "Selected";
+        SetThemeCardActive(ThemeButtonSystem, ThemeActiveRingSystem, ThemePreviewBorderSystem, ThemeCardLabelSystem, normalized == "SYSTEM", selectedStatus);
+        SetThemeCardActive(ThemeButtonLight, ThemeActiveRingLight, ThemePreviewBorderLight, ThemeCardLabelLight, normalized == "LIGHT", selectedStatus);
+        SetThemeCardActive(ThemeButtonDark, ThemeActiveRingDark, ThemePreviewBorderDark, ThemeCardLabelDark, normalized == "DARK", selectedStatus);
+        SetThemeCardActive(ThemeButtonDarkDimmed, ThemeActiveRingDarkDimmed, ThemePreviewBorderDarkDimmed, ThemeCardLabelDarkDimmed, normalized == "DARK_DIMMED", selectedStatus);
     }
 
-    private static void SetThemeCardActive(Border ring, Border previewBorder, TextBlock label, bool isActive)
+    private static void SetThemeCardActive(
+        Button button,
+        Border ring,
+        Border previewBorder,
+        TextBlock label,
+        bool isActive,
+        string selectedStatus)
     {
         ring.Visibility = isActive ? Visibility.Visible : Visibility.Collapsed;
         previewBorder.BorderThickness = isActive ? new Thickness(0) : new Thickness(1);
         label.FontWeight = isActive
             ? Microsoft.UI.Text.FontWeights.SemiBold
             : Microsoft.UI.Text.FontWeights.Normal;
+        AutomationProperties.SetItemStatus(button, isActive ? selectedStatus : string.Empty);
     }
 
     private void ThemeCardButton_Click(object sender, RoutedEventArgs e)
@@ -273,10 +281,11 @@ public sealed partial class SettingsPage
             return;
         }
 
-        UpdatePolicyCard.IsEnabled = true;
-        UpdatePolicyComboBox.IsEnabled = true;
-        UpdateNotifyCard.IsEnabled = true;
-        UpdateNotifyToggle.IsEnabled = true;
+        bool editable = !_controller.Snapshot.ConfigStatus.ReadOnly;
+        UpdatePolicyCard.IsEnabled = editable;
+        UpdatePolicyComboBox.IsEnabled = editable;
+        UpdateNotifyCard.IsEnabled = editable;
+        UpdateNotifyToggle.IsEnabled = editable;
 
         bool busy = _updateService.IsChecking || _updateService.IsDownloading;
         UpdateBusyRing.IsActive = busy;
@@ -340,7 +349,9 @@ public sealed partial class SettingsPage
             ToggleSwitch ts when ReferenceEquals(ts, ShowToastsToggle) =>
                 new { platform = new { showNotifications = ts.IsOn } },
             ToggleSwitch ts when ReferenceEquals(ts, PlaySoundToggle) =>
-                new { platform = new { playSound = ts.IsOn } },
+                ts.IsOn && _controller.Config.Platform.NotificationVolume == 0
+                    ? (object)new { platform = new { playSound = true, notificationVolume = (byte)20 } }
+                    : new { platform = new { playSound = ts.IsOn } },
             ToggleSwitch ts when ReferenceEquals(ts, TrayCountToggle) =>
                 new { platform = new { showNotificationsCountInTray = ts.IsOn } },
             ToggleSwitch ts when ReferenceEquals(ts, HotKeyEnabledToggle) =>
@@ -380,7 +391,21 @@ public sealed partial class SettingsPage
         }
     }
 
+    private void HotKeyTextBox_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Enter)
+        {
+            e.Handled = true;
+            ApplyHotKey();
+        }
+    }
+
     private void ApplyHotKey_Click(object sender, RoutedEventArgs e)
+    {
+        ApplyHotKey();
+    }
+
+    private void ApplyHotKey()
     {
         if (_controller is null) return;
         string raw = HotKeyTextBox.Text.Trim();
@@ -429,12 +454,14 @@ public sealed partial class SettingsPage
             return;
         }
 
+        bool editable = !_controller.Snapshot.ConfigStatus.ReadOnly;
         foreach (string token in tokens)
         {
             string captured = token;
             string removeTooltip = _controller.Loc.Format("Settings_RemoveTokenTooltip", captured);
             var btn = new Button
             {
+                IsEnabled = editable,
                 Padding = new Thickness(10, 3, 8, 3),
                 CornerRadius = new CornerRadius(12),
                 Content = new StackPanel

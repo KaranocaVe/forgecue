@@ -500,4 +500,31 @@
   <data name="Settings_Accounts_ProviderCount_Few" xml:space="preserve"><value>{0} провайдера</value></data>
   <data name="Settings_Accounts_ProviderCount_Many" xml:space="preserve"><value>{0} провайдеров</value></data>
   <data name="Settings_Accounts_ProviderCount_Other" xml:space="preserve"><value>{0} провайдеров</value></data>
+  <data name="Accessibility_Selected" xml:space="preserve"><value>Выбрано</value></data>
+  <data name="Action_ClearFilters" xml:space="preserve"><value>Сбросить поиск и фильтры</value></data>
+  <data name="AddAccount_Connecting" xml:space="preserve"><value>Проверка учётных данных и подключение…</value></data>
+  <data name="AddAccount_HostnameRequired" xml:space="preserve"><value>Введите имя хоста или URL сервиса для подключения.</value></data>
+  <data name="AddAccount_UsernameRequired" xml:space="preserve"><value>Введите имя пользователя или email для подключения.</value></data>
+  <data name="Category_GitForge" xml:space="preserve"><value>Git-хостинги</value></data>
+  <data name="Category_CodeReview" xml:space="preserve"><value>Код-ревью</value></data>
+  <data name="Category_IssueTracker" xml:space="preserve"><value>Трекеры задач</value></data>
+  <data name="Category_Community" xml:space="preserve"><value>Сообщества разработчиков</value></data>
+  <data name="Category_Observability" xml:space="preserve"><value>Мониторинг и оповещения</value></data>
+  <data name="Category_PushRelay" xml:space="preserve"><value>Push-ретрансляторы</value></data>
+  <data name="Category_Feed" xml:space="preserve"><value>Ленты</value></data>
+  <data name="Confirm_ResetSettingsTitle" xml:space="preserve"><value>Сбросить параметры к значениям по умолчанию?</value></data>
+  <data name="Confirm_ResetSettingsBody" xml:space="preserve"><value>Восстанавливает значения по умолчанию, сохраняя подключённые учётные записи, язык и фильтры.</value></data>
+  <data name="Confirm_ResetConfigFileTitle" xml:space="preserve"><value>Сбросить файл конфигурации?</value></data>
+  <data name="Confirm_ResetConfigFileBody" xml:space="preserve"><value>Перезаписывает config.json заводскими значениями по умолчанию, сохраняя учётные записи.</value></data>
+  <data name="Date_Today" xml:space="preserve"><value>Сегодня</value></data>
+  <data name="Date_Yesterday" xml:space="preserve"><value>Вчера</value></data>
+  <data name="Date_GroupYearFormat" xml:space="preserve"><value>d MMM yyyy</value></data>
+  <data name="Empty_InboxZeroSubtitle" xml:space="preserve"><value>Сейчас у вас нет непрочитанных уведомлений.</value></data>
+  <data name="Empty_NoMatchesTitle" xml:space="preserve"><value>Подходящих уведомлений нет</value></data>
+  <data name="Empty_NoMatchesSubtitle" xml:space="preserve"><value>Нет уведомлений, соответствующих текущему поиску или фильтру.</value></data>
+  <data name="Empty_OfflineTitle" xml:space="preserve"><value>Нет подключения к сети</value></data>
+  <data name="Empty_OfflineSubtitle" xml:space="preserve"><value>В этом представлении нет кэшированных уведомлений. Восстановите соединение и повторите синхронизацию.</value></data>
+  <data name="Settings_ImportGitify_Placeholder" xml:space="preserve"><value>C:\путь\к\gitify-config.json</value></data>
+  <data name="Settings_ReadOnlyConfigTitle" xml:space="preserve"><value>Конфигурация только для чтения</value></data>
+  <data name="Settings_ReadOnlyConfigMessage" xml:space="preserve"><value>Параметры нельзя изменить, пока config.json открыт только для чтения или использует более новую версию схемы. Используйте «Перезагрузить» или «Сбросить файл конфигурации» в разделе «Дополнительно» для восстановления.</value></data>
 </root>

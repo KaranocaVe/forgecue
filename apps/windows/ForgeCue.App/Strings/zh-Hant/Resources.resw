@@ -500,4 +500,31 @@
   <data name="Settings_Accounts_ProviderCount_Few" xml:space="preserve"><value>{0} 個服務提供者</value></data>
   <data name="Settings_Accounts_ProviderCount_Many" xml:space="preserve"><value>{0} 個服務提供者</value></data>
   <data name="Settings_Accounts_ProviderCount_Other" xml:space="preserve"><value>{0} 個服務提供者</value></data>
+  <data name="Accessibility_Selected" xml:space="preserve"><value>已選取</value></data>
+  <data name="Action_ClearFilters" xml:space="preserve"><value>清除搜尋與篩選</value></data>
+  <data name="AddAccount_Connecting" xml:space="preserve"><value>正在驗證憑證並連線…</value></data>
+  <data name="AddAccount_HostnameRequired" xml:space="preserve"><value>請輸入主機名稱或服務 URL 以進行連線。</value></data>
+  <data name="AddAccount_UsernameRequired" xml:space="preserve"><value>請輸入使用者名稱或電子郵件以進行連線。</value></data>
+  <data name="Category_GitForge" xml:space="preserve"><value>Git 託管</value></data>
+  <data name="Category_CodeReview" xml:space="preserve"><value>程式碼審查</value></data>
+  <data name="Category_IssueTracker" xml:space="preserve"><value>議題追蹤</value></data>
+  <data name="Category_Community" xml:space="preserve"><value>開發者社群</value></data>
+  <data name="Category_Observability" xml:space="preserve"><value>觀測與警示</value></data>
+  <data name="Category_PushRelay" xml:space="preserve"><value>推播中繼</value></data>
+  <data name="Category_Feed" xml:space="preserve"><value>訂閱來源</value></data>
+  <data name="Confirm_ResetSettingsTitle" xml:space="preserve"><value>要將設定重設為預設值嗎？</value></data>
+  <data name="Confirm_ResetSettingsBody" xml:space="preserve"><value>會還原預設值，同時保留已連線的帳號、語言與篩選規則。</value></data>
+  <data name="Confirm_ResetConfigFileTitle" xml:space="preserve"><value>要重設設定檔嗎？</value></data>
+  <data name="Confirm_ResetConfigFileBody" xml:space="preserve"><value>會將 config.json 覆寫為乾淨的原廠預設值，並保留已註冊的帳號。</value></data>
+  <data name="Date_Today" xml:space="preserve"><value>今天</value></data>
+  <data name="Date_Yesterday" xml:space="preserve"><value>昨天</value></data>
+  <data name="Date_GroupYearFormat" xml:space="preserve"><value>yyyy年M月d日</value></data>
+  <data name="Empty_InboxZeroSubtitle" xml:space="preserve"><value>目前沒有未讀通知。</value></data>
+  <data name="Empty_NoMatchesTitle" xml:space="preserve"><value>沒有符合的通知</value></data>
+  <data name="Empty_NoMatchesSubtitle" xml:space="preserve"><value>沒有通知符合您目前的搜尋或檢視篩選條件。</value></data>
+  <data name="Empty_OfflineTitle" xml:space="preserve"><value>目前離線</value></data>
+  <data name="Empty_OfflineSubtitle" xml:space="preserve"><value>此檢視中沒有快取通知。請重新連線並重試同步。</value></data>
+  <data name="Settings_ImportGitify_Placeholder" xml:space="preserve"><value>C:\路徑\gitify-config.json</value></data>
+  <data name="Settings_ReadOnlyConfigTitle" xml:space="preserve"><value>設定檔為唯讀狀態</value></data>
+  <data name="Settings_ReadOnlyConfigMessage" xml:space="preserve"><value>當 config.json 為唯讀或使用較新的結構描述版本時，無法變更設定。請前往「進階」使用重新載入或重設設定檔以復原。</value></data>
 </root>

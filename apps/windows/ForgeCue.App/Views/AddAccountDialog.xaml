@@ -18,9 +18,16 @@
 
     <Grid x:Name="DialogContentRoot" MaxWidth="660">
         <!-- STEP 1: Searchable 3-Column Fluent 2 Provider Tile Grid -->
-        <StackPanel x:Name="Step1Panel" Spacing="12">
+        <Grid x:Name="Step1Panel" RowSpacing="12">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
             <TextBlock
                 x:Name="AddAccountSubtitleText"
+                Grid.Row="0"
                 Text="Choose from 15 built-in forges, issue trackers, observability queues, push relays, and feeds."
                 Style="{StaticResource BodyTextBlockStyle}"
                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
@@ -28,15 +35,20 @@
 
             <AutoSuggestBox
                 x:Name="ProviderSearchBox"
+                Grid.Row="1"
                 QueryIcon="Find"
                 PlaceholderText="Search 15 providers"
                 HorizontalAlignment="Stretch"
                 TextChanged="ProviderSearchBox_TextChanged" />
 
-            <ScrollViewer MaxHeight="480" VerticalScrollBarVisibility="Auto">
+            <ScrollViewer
+                x:Name="Step1ScrollViewer"
+                Grid.Row="2"
+                MaxHeight="480"
+                VerticalScrollBarVisibility="Auto">
                 <StackPanel x:Name="ProviderCategoriesPanel" Spacing="10" Padding="0,2,0,4" />
             </ScrollViewer>
-        </StackPanel>
+        </Grid>
 
         <!-- STEP 2: BreadcrumbBar + Provider Header + Semantics InfoBar + Unclipped Auth Form -->
         <ScrollViewer x:Name="Step2ScrollViewer" Visibility="Collapsed" MaxHeight="520" VerticalScrollBarVisibility="Auto">
@@ -110,10 +122,17 @@
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
                     <StackPanel Spacing="12">
                         <!-- Dynamic Auth Mode Switcher -->
-                        <SelectorBar
-                            x:Name="AuthModeSelectorBar"
+                        <ScrollViewer
+                            x:Name="AuthModeScrollViewer"
                             Margin="-12,-6,0,0"
-                            SelectionChanged="AuthModeSelectorBar_SelectionChanged" />
+                            HorizontalScrollMode="Auto"
+                            HorizontalScrollBarVisibility="Auto"
+                            VerticalScrollMode="Disabled"
+                            VerticalScrollBarVisibility="Disabled">
+                            <SelectorBar
+                                x:Name="AuthModeSelectorBar"
+                                SelectionChanged="AuthModeSelectorBar_SelectionChanged" />
+                        </ScrollViewer>
 
                         <!-- Hostname / Service URL -->
                         <TextBox
@@ -149,7 +168,8 @@
                             <TextBox
                                 x:Name="DeviceClientIdBox"
                                 Header="GitHub OAuth App Client ID"
-                                PlaceholderText="Ov23li..." />
+                                PlaceholderText="Ov23li..."
+                                KeyDown="DeviceClientIdBox_KeyDown" />
                             <CheckBox
                                 x:Name="DeviceFullScopesCheck"
                                 IsChecked="True">
@@ -223,6 +243,27 @@
                                 x:Name="GhCliAccountsList"
                                 SelectionMode="Single"
                                 MaxHeight="130" />
+                        </StackPanel>
+
+                        <StackPanel
+                            x:Name="ConnectProgressPanel"
+                            Orientation="Horizontal"
+                            Spacing="8"
+                            Visibility="Collapsed"
+                            VerticalAlignment="Center">
+                            <ProgressRing
+                                x:Name="ConnectProgressRing"
+                                Width="16"
+                                Height="16"
+                                IsActive="False"
+                                VerticalAlignment="Center" />
+                            <TextBlock
+                                x:Name="ConnectProgressText"
+                                Text="Verifying credentials and connecting…"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                TextWrapping="Wrap"
+                                VerticalAlignment="Center" />
                         </StackPanel>
 
                         <InfoBar

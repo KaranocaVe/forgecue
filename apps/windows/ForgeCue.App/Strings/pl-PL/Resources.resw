@@ -500,4 +500,31 @@
   <data name="Settings_Accounts_ProviderCount_Few" xml:space="preserve"><value>{0} dostawcy</value></data>
   <data name="Settings_Accounts_ProviderCount_Many" xml:space="preserve"><value>{0} dostawców</value></data>
   <data name="Settings_Accounts_ProviderCount_Other" xml:space="preserve"><value>{0} dostawców</value></data>
+  <data name="Accessibility_Selected" xml:space="preserve"><value>Wybrano</value></data>
+  <data name="Action_ClearFilters" xml:space="preserve"><value>Wyczyść wyszukiwanie i filtry</value></data>
+  <data name="AddAccount_Connecting" xml:space="preserve"><value>Weryfikowanie poświadczeń i łączenie…</value></data>
+  <data name="AddAccount_HostnameRequired" xml:space="preserve"><value>Wprowadź nazwę hosta lub adres URL usługi, aby się połączyć.</value></data>
+  <data name="AddAccount_UsernameRequired" xml:space="preserve"><value>Wprowadź nazwę użytkownika lub adres e-mail, aby się połączyć.</value></data>
+  <data name="Category_GitForge" xml:space="preserve"><value>Platformy Git</value></data>
+  <data name="Category_CodeReview" xml:space="preserve"><value>Przegląd kodu</value></data>
+  <data name="Category_IssueTracker" xml:space="preserve"><value>Systemy zgłoszeń</value></data>
+  <data name="Category_Community" xml:space="preserve"><value>Społeczności programistów</value></data>
+  <data name="Category_Observability" xml:space="preserve"><value>Monitoring i alerty</value></data>
+  <data name="Category_PushRelay" xml:space="preserve"><value>Przekaźniki push</value></data>
+  <data name="Category_Feed" xml:space="preserve"><value>Kanały</value></data>
+  <data name="Confirm_ResetSettingsTitle" xml:space="preserve"><value>Przywrócić domyślne ustawienia?</value></data>
+  <data name="Confirm_ResetSettingsBody" xml:space="preserve"><value>Przywraca wartości domyślne, zachowując połączone konta, język i filtry.</value></data>
+  <data name="Confirm_ResetConfigFileTitle" xml:space="preserve"><value>Zresetować plik konfiguracji?</value></data>
+  <data name="Confirm_ResetConfigFileBody" xml:space="preserve"><value>Nadpisuje config.json czystymi ustawieniami fabrycznymi, zachowując dodane konta.</value></data>
+  <data name="Date_Today" xml:space="preserve"><value>Dzisiaj</value></data>
+  <data name="Date_Yesterday" xml:space="preserve"><value>Wczoraj</value></data>
+  <data name="Date_GroupYearFormat" xml:space="preserve"><value>d MMM yyyy</value></data>
+  <data name="Empty_InboxZeroSubtitle" xml:space="preserve"><value>Nie masz teraz nieprzeczytanych powiadomień.</value></data>
+  <data name="Empty_NoMatchesTitle" xml:space="preserve"><value>Brak pasujących powiadomień</value></data>
+  <data name="Empty_NoMatchesSubtitle" xml:space="preserve"><value>Żadne powiadomienia nie pasują do bieżącego wyszukiwania ani filtra widoku.</value></data>
+  <data name="Empty_OfflineTitle" xml:space="preserve"><value>Jesteś offline</value></data>
+  <data name="Empty_OfflineSubtitle" xml:space="preserve"><value>W tym widoku nie ma zapisanych powiadomień w pamięci podręcznej. Połącz się ponownie i ponów synchronizację.</value></data>
+  <data name="Settings_ImportGitify_Placeholder" xml:space="preserve"><value>C:\ścieżka\do\gitify-config.json</value></data>
+  <data name="Settings_ReadOnlyConfigTitle" xml:space="preserve"><value>Konfiguracja jest tylko do odczytu</value></data>
+  <data name="Settings_ReadOnlyConfigMessage" xml:space="preserve"><value>Nie można zmieniać ustawień, gdy plik config.json jest tylko do odczytu lub używa nowszej wersji schematu. Użyj opcji Wczytaj ponownie lub Resetuj plik konfiguracji w sekcji Zaawansowane, aby odzyskać edycję.</value></data>
 </root>

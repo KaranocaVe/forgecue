@@ -90,7 +90,7 @@ public sealed class ToastNotificationService : IDisposable
             return;
         }
 
-        bool shouldPlaySound = playSound && volume > 0;
+        bool shouldPlaySound = playSound;
 
         try
         {
@@ -206,7 +206,7 @@ public sealed class ToastNotificationService : IDisposable
                 .AddText(_loc.Get("Toast_TestTitle"))
                 .AddText(_loc.Get("Toast_TestBody"));
 
-            if (!playSound || volume <= 0)
+            if (!playSound)
             {
                 builder.MuteAudio();
             }

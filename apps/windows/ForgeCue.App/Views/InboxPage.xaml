@@ -226,25 +226,36 @@
                             ItemClick="NotificationListView_ItemClick"
                             DoubleTapped="NotificationListView_DoubleTapped">
 
+                            <ListView.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <ItemsStackPanel
+                                        x:Name="InboxItemsPanel"
+                                        AreStickyGroupHeadersEnabled="True"
+                                        Loaded="InboxItemsPanel_Loaded" />
+                                </ItemsPanelTemplate>
+                            </ListView.ItemsPanel>
+
                             <ListView.GroupStyle>
                                 <GroupStyle HidesIfEmpty="True">
                                     <GroupStyle.HeaderContainerStyle>
                                         <Style TargetType="ListViewHeaderItem">
                                             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
                                             <Setter Property="Padding" Value="0" />
-                                            <Setter Property="Margin" Value="0,6,0,0" />
+                                            <Setter Property="Margin" Value="0" />
                                             <Setter Property="MinHeight" Value="28" />
                                         </Style>
                                     </GroupStyle.HeaderContainerStyle>
                                     <GroupStyle.HeaderTemplate>
                                         <DataTemplate>
-                                            <!-- Borderless group header matching sheet fill (eliminates double-divider seam!) -->
+                                            <!-- Opaque theme-safe sticky group header (Transparent when sticky headers disabled) -->
                                             <Grid
-                                                Padding="14,6,8,4"
-                                                Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                                                Padding="14,10,8,4"
+                                                Background="{Binding HeaderBackgroundBrush}"
                                                 BorderThickness="0"
                                                 PointerEntered="GroupHeader_PointerEntered"
-                                                PointerExited="GroupHeader_PointerExited">
+                                                PointerExited="GroupHeader_PointerExited"
+                                                DataContextChanged="GroupHeader_DataContextChanged"
+                                                Unloaded="GroupHeader_Unloaded">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="*" />
                                                     <ColumnDefinition Width="Auto" />
@@ -268,20 +279,19 @@
                                                     <TextBlock
                                                         Grid.Column="1"
                                                         Text="{Binding UnreadCountText}"
+                                                        Visibility="{Binding UnreadCountVisibility}"
                                                         Style="{StaticResource CaptionTextBlockStyle}"
                                                         Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                                         VerticalAlignment="Center" />
                                                 </Grid>
 
-                                                <!-- Hover-revealed group bulk actions (calm at rest) -->
-                                                <StackPanel
-                                                    Grid.Column="1"
-                                                    Tag="GroupHoverActions"
-                                                    Orientation="Horizontal"
-                                                    Spacing="2"
-                                                    Opacity="0"
-                                                    IsHitTestVisible="False"
-                                                    Visibility="{Binding BulkActionsVisibility}">
+                                                <!-- Hover-revealed group bulk actions (Collapsed at rest so zero Tab traps) -->
+                                                <Grid Grid.Column="1" Visibility="{Binding BulkActionsVisibility}">
+                                                    <StackPanel
+                                                        Tag="GroupHoverActions"
+                                                        Orientation="Horizontal"
+                                                        Spacing="2"
+                                                        Visibility="Collapsed">
                                                     <Button
                                                         Width="24"
                                                         Height="24"
@@ -312,7 +322,8 @@
                                                                 Data="M6.5 8C6.22386 8 6 8.22386 6 8.5C6 8.77614 6.22386 9 6.5 9H9.5C9.77614 9 10 8.77614 10 8.5C10 8.22386 9.77614 8 9.5 8H6.5ZM1 3.5C1 2.67157 1.67157 2 2.5 2H13.5C14.3284 2 15 2.67157 15 3.5V4.5C15 5.15311 14.5826 5.70873 14 5.91465V11.5C14 12.8807 12.8807 14 11.5 14H4.5C3.11929 14 2 12.8807 2 11.5V5.91465C1.4174 5.70873 1 5.15311 1 4.5V3.5ZM2.5 3C2.22386 3 2 3.22386 2 3.5V4.5C2 4.77614 2.22386 5 2.5 5H13.5C13.7761 5 14 4.77614 14 4.5V3.5C14 3.22386 13.7761 3 13.5 3H2.5ZM3 6V11.5C3 12.3284 3.67157 13 4.5 13H11.5C12.3284 13 13 12.3284 13 11.5V6H3Z" />
                                                         </Viewbox>
                                                     </Button>
-                                                </StackPanel>
+                                                    </StackPanel>
+                                                </Grid>
                                             </Grid>
                                         </DataTemplate>
                                     </GroupStyle.HeaderTemplate>
@@ -332,24 +343,16 @@
                                 <DataTemplate x:DataType="vm:NotificationItemViewModel">
                                     <SwipeControl
                                         Loaded="RowSwipeControl_Loaded"
-                                        DataContextChanged="RowSwipeControl_DataContextChanged">
-                                        <SwipeControl.LeftItems>
-                                            <SwipeItems Mode="Execute">
-                                                <SwipeItem
-                                                    Text="{x:Bind MarkReadLabel}"
-                                                    Invoked="SwipeMarkRead_Invoked">
-                                                    <SwipeItem.IconSource>
-                                                        <FontIconSource Glyph="&#xE8C3;" />
-                                                    </SwipeItem.IconSource>
-                                                </SwipeItem>
-                                            </SwipeItems>
-                                        </SwipeControl.LeftItems>
+                                        DataContextChanged="RowSwipeControl_DataContextChanged"
+                                        Unloaded="RowSwipeControl_Unloaded">
 
                                         <Grid
                                             Background="Transparent"
                                             Opacity="{x:Bind RowOpacity}"
                                             PointerEntered="ListRow_PointerEntered"
-                                            PointerExited="ListRow_PointerExited">
+                                            PointerExited="ListRow_PointerExited"
+                                            DataContextChanged="ListRow_DataContextChanged"
+                                            Unloaded="ListRow_Unloaded">
                                             <Grid.ContextFlyout>
                                                 <MenuFlyout>
                                                     <MenuFlyoutItem Text="{x:Bind OpenInBrowserLabel}" Click="ContextOpen_Click">
@@ -501,7 +504,7 @@
                                                     </Grid>
                                                 </StackPanel>
 
-                                                <!-- Floating Top-Right Hover Quick-Action Overlay (Calm at Rest) -->
+                                                <!-- Floating Top-Right Hover Quick-Action Overlay (Collapsed at rest so zero Tab traps) -->
                                                 <Border
                                                     Grid.ColumnSpan="2"
                                                     Tag="RowHoverActions"
@@ -513,8 +516,7 @@
                                                     BorderThickness="1"
                                                     Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}"
                                                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                                    Opacity="0"
-                                                    IsHitTestVisible="False">
+                                                    Visibility="Collapsed">
                                                     <StackPanel Orientation="Horizontal" Spacing="2">
                                                         <Button
                                                             Width="26"
@@ -616,7 +618,7 @@
                                 HorizontalAlignment="Center"
                                 Margin="0,6,0,0"
                                 Visibility="Collapsed"
-                                Click="EmptyStateAddAccount_Click" />
+                                Click="EmptyStateCtaButton_Click" />
                         </StackPanel>
                     </Grid>
                 </Grid>
@@ -1010,7 +1012,7 @@
 
                                 <!-- Sleek 4px Proportional Segmented Progress Track -->
                                 <Border Height="4" CornerRadius="2" Background="{ThemeResource SystemFillColorNeutralBackgroundBrush}">
-                                    <Grid x:Name="DetailChecksSegmentedGrid" ColumnSpacing="2">
+                                    <Grid x:Name="DetailChecksSegmentedGrid" ColumnSpacing="0">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition x:Name="DetailChecksPassedCol" Width="0" />
                                             <ColumnDefinition x:Name="DetailChecksFailedCol" Width="0" />
@@ -1096,16 +1098,19 @@
                                                     DisplayName="{x:Bind DisplayName}"
                                                     VerticalAlignment="Center" />
 
-                                                <Grid Grid.Column="1" ColumnSpacing="8" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                                <Grid Grid.Column="1" ColumnSpacing="8" HorizontalAlignment="Stretch" VerticalAlignment="Center">
                                                     <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" />
                                                         <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
                                                     </Grid.ColumnDefinitions>
                                                     <TextBlock
                                                         Grid.Column="0"
                                                         Text="{x:Bind User}"
                                                         Style="{StaticResource BodyTextBlockStyle}"
                                                         FontWeight="SemiBold"
+                                                        TextWrapping="NoWrap"
+                                                        MaxLines="1"
+                                                        TextTrimming="CharacterEllipsis"
                                                         VerticalAlignment="Bottom" />
                                                     <TextBlock
                                                         Grid.Column="1"
@@ -1229,14 +1234,14 @@
                                     <TextBlock x:Name="DetailCtxAccountLabel" Grid.Row="1" Grid.Column="0" Text="Source account" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
                                     <TextBlock x:Name="DetailCtxAccountText" Grid.Row="1" Grid.Column="1" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="NoWrap" MaxLines="1" TextTrimming="CharacterEllipsis" />
 
-                                    <TextBlock x:Name="DetailCtxReasonLabel" Grid.Row="2" Grid.Column="0" Text="Notification reason" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                                    <TextBlock x:Name="DetailCtxReasonText" Grid.Row="2" Grid.Column="1" Style="{StaticResource BodyTextBlockStyle}" />
+                                    <TextBlock x:Name="DetailCtxReasonLabel" Grid.Row="2" Grid.Column="0" Text="Notification reason" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" VerticalAlignment="Top" Margin="0,2,0,0" />
+                                    <TextBlock x:Name="DetailCtxReasonText" Grid.Row="2" Grid.Column="1" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" />
 
-                                    <TextBlock x:Name="DetailCtxReadStateLabel" Grid.Row="3" Grid.Column="0" Text="Read-state sync" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="DetailCtxReadStateLabel" Grid.Row="3" Grid.Column="0" Text="Read-state sync" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" VerticalAlignment="Top" Margin="0,2,0,0" />
                                     <TextBlock x:Name="DetailCtxReadStateText" Grid.Row="3" Grid.Column="1" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" />
 
-                                    <TextBlock x:Name="DetailCtxUpdatedLabel" Grid.Row="4" Grid.Column="0" Text="Updated" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
-                                    <TextBlock x:Name="DetailCtxUpdatedText" Grid.Row="4" Grid.Column="1" Style="{StaticResource BodyTextBlockStyle}" />
+                                    <TextBlock x:Name="DetailCtxUpdatedLabel" Grid.Row="4" Grid.Column="0" Text="Updated" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" VerticalAlignment="Top" Margin="0,2,0,0" />
+                                    <TextBlock x:Name="DetailCtxUpdatedText" Grid.Row="4" Grid.Column="1" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" />
 
                                     <TextBlock x:Name="DetailCtxUrlLabel" Grid.Row="5" Grid.Column="0" Text="Link" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" VerticalAlignment="Center" />
                                     <HyperlinkButton

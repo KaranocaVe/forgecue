@@ -500,4 +500,31 @@
   <data name="Settings_Accounts_ProviderCount_Few" xml:space="preserve"><value>{0}개 공급자</value></data>
   <data name="Settings_Accounts_ProviderCount_Many" xml:space="preserve"><value>{0}개 공급자</value></data>
   <data name="Settings_Accounts_ProviderCount_Other" xml:space="preserve"><value>{0}개 공급자</value></data>
+  <data name="Accessibility_Selected" xml:space="preserve"><value>선택됨</value></data>
+  <data name="Action_ClearFilters" xml:space="preserve"><value>검색 및 필터 지우기</value></data>
+  <data name="AddAccount_Connecting" xml:space="preserve"><value>자격 증명을 확인하고 연결하는 중…</value></data>
+  <data name="AddAccount_HostnameRequired" xml:space="preserve"><value>연결하려면 호스트 이름 또는 서비스 URL을 입력하세요.</value></data>
+  <data name="AddAccount_UsernameRequired" xml:space="preserve"><value>연결하려면 사용자 이름 또는 이메일을 입력하세요.</value></data>
+  <data name="Category_GitForge" xml:space="preserve"><value>Git 호스팅</value></data>
+  <data name="Category_CodeReview" xml:space="preserve"><value>코드 리뷰</value></data>
+  <data name="Category_IssueTracker" xml:space="preserve"><value>이슈 트래커</value></data>
+  <data name="Category_Community" xml:space="preserve"><value>개발자 커뮤니티</value></data>
+  <data name="Category_Observability" xml:space="preserve"><value>관측 및 경고</value></data>
+  <data name="Category_PushRelay" xml:space="preserve"><value>푸시 릴레이</value></data>
+  <data name="Category_Feed" xml:space="preserve"><value>피드</value></data>
+  <data name="Confirm_ResetSettingsTitle" xml:space="preserve"><value>설정을 기본값으로 재설정하시겠습니까?</value></data>
+  <data name="Confirm_ResetSettingsBody" xml:space="preserve"><value>연결된 계정, 언어 및 필터는 유지한 채 기본값으로 복원합니다.</value></data>
+  <data name="Confirm_ResetConfigFileTitle" xml:space="preserve"><value>설정 파일을 재설정하시겠습니까?</value></data>
+  <data name="Confirm_ResetConfigFileBody" xml:space="preserve"><value>등록된 계정은 유지한 채 config.json을 깨끗한 공장 기본값으로 다시 씁니다.</value></data>
+  <data name="Date_Today" xml:space="preserve"><value>오늘</value></data>
+  <data name="Date_Yesterday" xml:space="preserve"><value>어제</value></data>
+  <data name="Date_GroupYearFormat" xml:space="preserve"><value>yyyy년 M월 d일</value></data>
+  <data name="Empty_InboxZeroSubtitle" xml:space="preserve"><value>현재 읽지 않은 알림이 없습니다.</value></data>
+  <data name="Empty_NoMatchesTitle" xml:space="preserve"><value>일치하는 알림 없음</value></data>
+  <data name="Empty_NoMatchesSubtitle" xml:space="preserve"><value>현재 검색어 또는 보기 필터와 일치하는 알림이 없습니다.</value></data>
+  <data name="Empty_OfflineTitle" xml:space="preserve"><value>오프라인 상태입니다</value></data>
+  <data name="Empty_OfflineSubtitle" xml:space="preserve"><value>이 보기에 캐시된 알림이 없습니다. 다시 연결한 후 동기화를 재시도하세요.</value></data>
+  <data name="Settings_ImportGitify_Placeholder" xml:space="preserve"><value>C:\경로\gitify-config.json</value></data>
+  <data name="Settings_ReadOnlyConfigTitle" xml:space="preserve"><value>설정이 읽기 전용입니다</value></data>
+  <data name="Settings_ReadOnlyConfigMessage" xml:space="preserve"><value>config.json이 읽기 전용이거나 더 최신 스키마 버전을 사용하는 동안에는 설정을 변경할 수 없습니다. 고급 탭에서 다시 불러오기 또는 설정 파일 재설정을 사용해 복구하세요.</value></data>
 </root>

@@ -500,4 +500,31 @@
   <data name="Settings_Accounts_ProviderCount_Few" xml:space="preserve"><value>{0} proveedores</value></data>
   <data name="Settings_Accounts_ProviderCount_Many" xml:space="preserve"><value>{0} proveedores</value></data>
   <data name="Settings_Accounts_ProviderCount_Other" xml:space="preserve"><value>{0} proveedores</value></data>
+  <data name="Accessibility_Selected" xml:space="preserve"><value>Seleccionado</value></data>
+  <data name="Action_ClearFilters" xml:space="preserve"><value>Borrar búsqueda y filtros</value></data>
+  <data name="AddAccount_Connecting" xml:space="preserve"><value>Verificando credenciales y conectando…</value></data>
+  <data name="AddAccount_HostnameRequired" xml:space="preserve"><value>Introduce un nombre de host o una URL de servicio para conectar.</value></data>
+  <data name="AddAccount_UsernameRequired" xml:space="preserve"><value>Introduce un nombre de usuario o correo electrónico para conectar.</value></data>
+  <data name="Category_GitForge" xml:space="preserve"><value>Forjas Git</value></data>
+  <data name="Category_CodeReview" xml:space="preserve"><value>Revisión de código</value></data>
+  <data name="Category_IssueTracker" xml:space="preserve"><value>Gestores de incidencias</value></data>
+  <data name="Category_Community" xml:space="preserve"><value>Comunidades de desarrolladores</value></data>
+  <data name="Category_Observability" xml:space="preserve"><value>Observabilidad y alertas</value></data>
+  <data name="Category_PushRelay" xml:space="preserve"><value>Relés push</value></data>
+  <data name="Category_Feed" xml:space="preserve"><value>Feeds</value></data>
+  <data name="Confirm_ResetSettingsTitle" xml:space="preserve"><value>¿Restablecer la configuración predeterminada?</value></data>
+  <data name="Confirm_ResetSettingsBody" xml:space="preserve"><value>Restaura los valores predeterminados conservando las cuentas conectadas, el idioma y los filtros.</value></data>
+  <data name="Confirm_ResetConfigFileTitle" xml:space="preserve"><value>¿Restablecer el archivo de configuración?</value></data>
+  <data name="Confirm_ResetConfigFileBody" xml:space="preserve"><value>Reescribe config.json con los valores de fábrica manteniendo las cuentas vinculadas.</value></data>
+  <data name="Date_Today" xml:space="preserve"><value>Hoy</value></data>
+  <data name="Date_Yesterday" xml:space="preserve"><value>Ayer</value></data>
+  <data name="Date_GroupYearFormat" xml:space="preserve"><value>d MMM yyyy</value></data>
+  <data name="Empty_InboxZeroSubtitle" xml:space="preserve"><value>No tienes notificaciones sin leer en este momento.</value></data>
+  <data name="Empty_NoMatchesTitle" xml:space="preserve"><value>No hay notificaciones coincidentes</value></data>
+  <data name="Empty_NoMatchesSubtitle" xml:space="preserve"><value>Ninguna notificación coincide con tu búsqueda o filtro de vista actual.</value></data>
+  <data name="Empty_OfflineTitle" xml:space="preserve"><value>Sin conexión</value></data>
+  <data name="Empty_OfflineSubtitle" xml:space="preserve"><value>No hay notificaciones en caché disponibles en esta vista. Vuelve a conectarte y reintenta la sincronización.</value></data>
+  <data name="Settings_ImportGitify_Placeholder" xml:space="preserve"><value>C:\ruta\a\gitify-config.json</value></data>
+  <data name="Settings_ReadOnlyConfigTitle" xml:space="preserve"><value>La configuración es de solo lectura</value></data>
+  <data name="Settings_ReadOnlyConfigMessage" xml:space="preserve"><value>No se pueden modificar los ajustes mientras config.json sea de solo lectura o use una versión de esquema más reciente. Usa Recargar o Restablecer archivo de configuración en Avanzado para recuperarla.</value></data>
 </root>

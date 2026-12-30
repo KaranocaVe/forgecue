@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
+using Windows.System;
 using Windows.Win32;
 using Windows.Win32.Foundation;
 using Windows.Win32.Graphics.Gdi;
@@ -33,11 +34,13 @@ public sealed partial class TrayFlyoutWindow : Window
     private string _activeTab = "unread";
     private string? _lastLocalizedLanguage;
     private bool _isDarkTheme;
+    private bool _requestedDarkDimmed;
     private bool _isDarkDimmed;
     private bool _suppressThemeRefresh;
     private bool _isClosed;
     private bool _needsRefresh = true;
     private int _activeModalDialogCount;
+    private DateTimeOffset _lastDeactivatedUtc = DateTimeOffset.MinValue;
     public bool SuppressAutoHide { get; set; }
 
     public event Action? OpenMainWindowRequested;
@@ -76,7 +79,8 @@ public sealed partial class TrayFlyoutWindow : Window
     {
         if (_isClosed) return;
 
-        bool targetDimmed = isDarkDimmed && theme == ElementTheme.Dark && !FluentIconHelper.IsHighContrast();
+        _requestedDarkDimmed = isDarkDimmed && theme == ElementTheme.Dark;
+        bool targetDimmed = _requestedDarkDimmed && !FluentIconHelper.IsHighContrast();
         bool dimmedChanged = targetDimmed != _isDarkDimmed;
         _isDarkDimmed = targetDimmed;
 
@@ -99,8 +103,7 @@ public sealed partial class TrayFlyoutWindow : Window
             _suppressThemeRefresh = false;
         }
 
-        _isDarkTheme = theme == ElementTheme.Dark ||
-            (theme == ElementTheme.Default && FlyoutRootGrid.ActualTheme == ElementTheme.Dark);
+        _isDarkTheme = ResolveEffectiveDarkTheme(theme);
 
         if (AppWindow.IsVisible)
         {
@@ -111,6 +114,15 @@ public sealed partial class TrayFlyoutWindow : Window
         {
             _needsRefresh = true;
         }
+    }
+
+    private bool ResolveEffectiveDarkTheme(ElementTheme requested)
+    {
+        if (requested == ElementTheme.Dark) return true;
+        if (requested == ElementTheme.Light) return false;
+        return AppWindow.IsVisible
+            ? FlyoutRootGrid.ActualTheme == ElementTheme.Dark
+            : _controller.IsDarkTheme;
     }
 
     private void ApplyDarkDimmedOverrides(bool enabled)
@@ -140,6 +152,13 @@ public sealed partial class TrayFlyoutWindow : Window
     {
         if (_isClosed || _suppressThemeRefresh) return;
 
+        bool targetDimmed = _requestedDarkDimmed && !FluentIconHelper.IsHighContrast();
+        if (targetDimmed != _isDarkDimmed)
+        {
+            _isDarkDimmed = targetDimmed;
+            ApplyDarkDimmedOverrides(_isDarkDimmed);
+        }
+
         _isDarkTheme = sender.ActualTheme == ElementTheme.Dark;
         if (AppWindow.IsVisible)
         {
@@ -155,9 +174,24 @@ public sealed partial class TrayFlyoutWindow : Window
     {
         if (_isClosed) return;
 
+        bool targetDimmed = _requestedDarkDimmed && !FluentIconHelper.IsHighContrast();
+        if (targetDimmed != _isDarkDimmed)
+        {
+            _isDarkDimmed = targetDimmed;
+            ApplyDarkDimmedOverrides(_isDarkDimmed);
+        }
+
+        _isDarkTheme = ResolveEffectiveDarkTheme(FlyoutRootGrid.RequestedTheme);
         RefreshItems(force: true);
         PositionAboveTray();
         AppWindow.Show();
+
+        nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        if (hwnd != 0)
+        {
+            PInvoke.SetForegroundWindow(new HWND(hwnd));
+        }
+
         Activate();
     }
 
@@ -171,6 +205,11 @@ public sealed partial class TrayFlyoutWindow : Window
         }
         else
         {
+            // Ignore tray-icon click that immediately follows the blur-hide triggered by clicking that icon.
+            if (DateTimeOffset.UtcNow - _lastDeactivatedUtc < TimeSpan.FromMilliseconds(250))
+            {
+                return;
+            }
             ShowAnchored();
         }
     }
@@ -213,12 +252,34 @@ public sealed partial class TrayFlyoutWindow : Window
             display = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary);
         }
 
-        if (dpi == 0)
+        nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        if (dpi == 0 && hwnd != 0)
         {
-            nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
             dpi = PInvoke.GetDpiForWindow(new HWND(hwnd));
         }
 
+        RectInt32 targetRect = ComputeFlyoutRect(dpi, display, hasIconRect, iconRect);
+        AppWindow.MoveAndResize(targetRect);
+
+        // On multi-monitor mixed-DPI setups, moving across monitors can trigger a DWM rescale;
+        // re-read effective window DPI and re-apply the exact rect if size or DPI drifted.
+        if (hwnd != 0)
+        {
+            uint postDpi = PInvoke.GetDpiForWindow(new HWND(hwnd));
+            if (postDpi > 0 && postDpi != dpi)
+            {
+                RectInt32 corrected = ComputeFlyoutRect(postDpi, display, hasIconRect, iconRect);
+                AppWindow.MoveAndResize(corrected);
+            }
+            else if (AppWindow.Size.Width != targetRect.Width || AppWindow.Size.Height != targetRect.Height)
+            {
+                AppWindow.MoveAndResize(targetRect);
+            }
+        }
+    }
+
+    private static RectInt32 ComputeFlyoutRect(uint dpi, DisplayArea display, bool hasIconRect, RECT iconRect)
+    {
         double scale = dpi > 0 ? dpi / 96.0 : 1.0;
         RectInt32 workArea = display.WorkArea;
 
@@ -250,7 +311,7 @@ public sealed partial class TrayFlyoutWindow : Window
                 : Math.Clamp(belowY, minY, maxY);
         }
 
-        AppWindow.MoveAndResize(new RectInt32(x, y, widthPx, heightPx));
+        return new RectInt32(x, y, widthPx, heightPx);
     }
 
     public void RefreshItems(bool force = false)
@@ -374,6 +435,23 @@ public sealed partial class TrayFlyoutWindow : Window
         RefreshItems(force: false);
     }
 
+    private void EscapeAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (_isClosed || _activeModalDialogCount > 0) return;
+        args.Handled = true;
+        AppWindow.Hide();
+    }
+
+    private void FlyoutRootGrid_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (_isClosed || _activeModalDialogCount > 0) return;
+        if (e.Key == VirtualKey.Escape)
+        {
+            e.Handled = true;
+            AppWindow.Hide();
+        }
+    }
+
     private void TrayRow_PointerEntered(object sender, PointerRoutedEventArgs e)
     {
         SetHoverOverlayVisibility(sender as DependencyObject, visible: true);
@@ -384,13 +462,75 @@ public sealed partial class TrayFlyoutWindow : Window
         SetHoverOverlayVisibility(sender as DependencyObject, visible: false);
     }
 
-    private static void SetHoverOverlayVisibility(DependencyObject? root, bool visible)
+    private void TrayRow_DataContextChanged(FrameworkElement sender, DataContextChangedEventArgs args)
+    {
+        SetHoverOverlayVisibility(sender, visible: false);
+    }
+
+    private void TrayRow_Unloaded(object sender, RoutedEventArgs e)
+    {
+        SetHoverOverlayVisibility(sender as DependencyObject, visible: false);
+    }
+
+    private void SetHoverOverlayVisibility(DependencyObject? root, bool visible)
     {
         FrameworkElement? overlay = FindChildByTag(root, "TrayRowHoverActions");
         if (overlay is not null)
         {
-            overlay.Opacity = visible ? 1.0 : 0.0;
-            overlay.IsHitTestVisible = visible;
+            overlay.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        if (FindChildByTag(root, "TrayCardBorder") is Border cardBorder)
+        {
+            if (visible)
+            {
+                if (FluentIconHelper.IsHighContrast())
+                {
+                    cardBorder.BorderBrush = FluentIconHelper.SemanticAttention(_isDarkTheme).Foreground;
+                }
+                else
+                {
+                    cardBorder.Background = ResolveTrayCardHoverBrush();
+                }
+            }
+            else
+            {
+                cardBorder.ClearValue(Border.BackgroundProperty);
+                cardBorder.ClearValue(Border.BorderBrushProperty);
+            }
+        }
+    }
+
+    private SolidColorBrush ResolveTrayCardHoverBrush()
+    {
+        if (_isDarkDimmed)
+        {
+            return new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0x32, 0x39, 0x42));
+        }
+
+        return new SolidColorBrush(_isDarkTheme
+            ? Windows.UI.Color.FromArgb(0x16, 0xFF, 0xFF, 0xFF)
+            : Windows.UI.Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF));
+    }
+
+    private void TrayCard_KeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key is not (VirtualKey.Enter or VirtualKey.Space))
+        {
+            return;
+        }
+
+        if (IsOriginatedInsideButton(e.OriginalSource as DependencyObject, sender as DependencyObject))
+        {
+            return;
+        }
+
+        if (sender is FrameworkElement { Tag: NotificationItemViewModel item })
+        {
+            e.Handled = true;
+            AsyncHelper.SafeFireAndForget(
+                () => _controller.OpenNotificationAsync(item),
+                ex => _controller.ReportError(ex.Message));
         }
     }
 
@@ -441,6 +581,7 @@ public sealed partial class TrayFlyoutWindow : Window
                 _activeModalDialogCount == 0 &&
                 !_controller.Config.Platform.KeepWindowOnBlur)
             {
+                _lastDeactivatedUtc = DateTimeOffset.UtcNow;
                 AppWindow.Hide();
             }
         }

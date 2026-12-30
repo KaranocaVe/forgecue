@@ -10,9 +10,11 @@ public sealed partial class InboxPage
 {
     private void RenderDetail(NotificationItemViewModel? item)
     {
+        string? priorKey = _selectedItem?.CompositeKey;
         _selectedItem = item;
         if (item is null || _controller is null)
         {
+            ResetCopyLinkFeedback();
             DetailEmptyPanel.Visibility = Visibility.Visible;
             DetailScrollViewer.Visibility = Visibility.Collapsed;
             if (_narrowShowingDetail)
@@ -21,6 +23,12 @@ public sealed partial class InboxPage
                 UpdateNarrowPaneVisibility();
             }
             return;
+        }
+
+        if (!string.Equals(priorKey, item.CompositeKey, StringComparison.Ordinal))
+        {
+            ResetCopyLinkFeedback();
+            DetailScrollViewer.ChangeView(null, 0, null, disableAnimation: true);
         }
 
         LocalizationService loc = _controller.Loc;
@@ -45,9 +53,12 @@ public sealed partial class InboxPage
             DetailSubjectPathIcon.Visibility = Visibility.Collapsed;
         }
 
-        // Semantic filled state pill
+        // Semantic filled state pill (crisp border outline in High Contrast mode)
+        bool isHc = FluentIconHelper.IsHighContrast();
         DetailStatePill.Visibility = item.HasStateBadge ? Visibility.Visible : Visibility.Collapsed;
         DetailStatePill.Background = item.StateBackgroundBrush;
+        DetailStatePill.BorderThickness = isHc ? new Thickness(1) : new Thickness(0);
+        DetailStatePill.BorderBrush = isHc ? item.StateForegroundBrush : null;
         DetailStateText.Text = item.StateBadge;
         DetailStateText.Foreground = item.StateForegroundBrush;
 
@@ -141,9 +152,9 @@ public sealed partial class InboxPage
 
             if (passed == 0 && failed == 0 && pending == 0)
             {
-                string st = (item.Model.ChecksStatus ?? string.Empty).ToLowerInvariant();
-                if (st == "success") passed = 1;
-                else if (st == "failure") failed = 1;
+                string bucket = InboxPresentationFormatter.ClassifyCheckStatus(item.Model.ChecksStatus);
+                if (bucket == "success") passed = 1;
+                else if (bucket == "failure") failed = 1;
                 else pending = 1;
             }
 
@@ -157,8 +168,11 @@ public sealed partial class InboxPage
             // so 0/N pending checks never render a misleading 100%-filled progress bar.
             DetailChecksPendingSegment.Visibility = Visibility.Collapsed;
 
-            int visibleSegments = (passed > 0 ? 1 : 0) + (failed > 0 ? 1 : 0);
-            DetailChecksSegmentedGrid.ColumnSpacing = visibleSegments > 1 ? 2 : 0;
+            // Use 0 ColumnSpacing + symmetric 1px inner gap between passed & failed segments so
+            // pending == 0 never leaves a trailing 2px gap at the right edge of the track.
+            DetailChecksSegmentedGrid.ColumnSpacing = 0;
+            DetailChecksPassedSegment.Margin = failed > 0 ? new Thickness(0, 0, 1, 0) : new Thickness(0);
+            DetailChecksFailedSegment.Margin = passed > 0 ? new Thickness(1, 0, 0, 0) : new Thickness(0);
         }
 
         // 7. Reviewers Section
@@ -176,15 +190,19 @@ public sealed partial class InboxPage
 
         // 8. Details & Thread Context Specification Table
         bool isCompactScript = loc.IsCompactScript;
-        DetailCtxLabelColumn.Width = new GridLength(isCompactScript ? 116.0 : 168.0);
-        var fields = new List<IssueFieldViewModel>(item.IssueFields);
+        double labelColWidth = ComputeDetailLabelColumnWidth();
+        _lastAppliedLabelColumnWidth = labelColWidth;
+        DetailCtxLabelColumn.Width = new GridLength(labelColWidth);
+        var fields = item.Model.IssueFields
+            .Select(f => new IssueFieldViewModel(f, isDark, isCompactScript, loc, labelColWidth))
+            .ToList();
         if (!string.IsNullOrWhiteSpace(item.Model.IssueStatusName))
         {
             fields.Insert(0, new IssueFieldViewModel(new CabiIssueField
             {
                 Name = loc.Get("Detail_Field_Status"),
                 Value = item.Model.IssueStatusName,
-            }, isDark, isCompactScript));
+            }, isDark, isCompactScript, loc: null, labelColumnWidthOverride: labelColWidth));
         }
         if (!string.IsNullOrWhiteSpace(item.Model.MilestoneTitle))
         {
@@ -192,7 +210,7 @@ public sealed partial class InboxPage
             {
                 Name = loc.Get("Detail_Field_Milestone"),
                 Value = item.Model.MilestoneTitle,
-            }, isDark, isCompactScript));
+            }, isDark, isCompactScript, loc: null, labelColumnWidthOverride: labelColWidth));
         }
         if (!string.IsNullOrWhiteSpace(item.Model.IssueTypeName))
         {
@@ -200,7 +218,7 @@ public sealed partial class InboxPage
             {
                 Name = loc.Get("Detail_Field_Type"),
                 Value = item.Model.IssueTypeName,
-            }, isDark, isCompactScript));
+            }, isDark, isCompactScript, loc: null, labelColumnWidthOverride: labelColWidth));
         }
         if (item.Model.LinkedIssuesCount > 0)
         {
@@ -208,7 +226,7 @@ public sealed partial class InboxPage
             {
                 Name = loc.Get("Detail_Field_LinkedIssues"),
                 Value = loc.Format("Detail_LinkedIssuesFormat", item.Model.LinkedIssuesCount),
-            }, isDark, isCompactScript));
+            }, isDark, isCompactScript, loc: null, labelColumnWidthOverride: labelColWidth));
         }
 
         bool showIssueFields = fields.Count > 0 || item.HasSubIssues;
@@ -223,8 +241,12 @@ public sealed partial class InboxPage
         DetailCtxReasonText.Text = item.ReasonBadge;
         DetailCtxReadStateText.Text = item.ReadStateSyncDescription;
         DetailCtxUpdatedText.Text = item.FullUpdatedTimeDisplay;
-        DetailCtxUrlText.Text = item.Model.HtmlUrl;
-        ToolTipService.SetToolTip(DetailCtxUrlLink, item.Model.HtmlUrl);
+
+        bool hasUrl = !string.IsNullOrWhiteSpace(item.Model.HtmlUrl);
+        DetailCtxUrlLabel.Visibility = hasUrl ? Visibility.Visible : Visibility.Collapsed;
+        DetailCtxUrlLink.Visibility = hasUrl ? Visibility.Visible : Visibility.Collapsed;
+        DetailCtxUrlText.Text = hasUrl ? item.Model.HtmlUrl : string.Empty;
+        ToolTipService.SetToolTip(DetailCtxUrlLink, hasUrl ? item.Model.HtmlUrl : null);
 
         // 9. Labels & Reactions Section
         DetailLabelsReactionsSection.Visibility = item.HasLabelsOrReactions ? Visibility.Visible : Visibility.Collapsed;

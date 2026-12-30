@@ -258,8 +258,10 @@ public sealed class ClientIntegrationTests
             }
 
             string shortDate = sampleTime.ToString(entries["Date_ShortFormat"], culture);
+            string groupYearDate = sampleTime.ToString(entries["Date_GroupYearFormat"], culture);
             string fullDate = sampleTime.ToString(entries["Date_FullFormat"], culture);
             Assert.False(string.IsNullOrWhiteSpace(shortDate));
+            Assert.False(string.IsNullOrWhiteSpace(groupYearDate));
             Assert.False(string.IsNullOrWhiteSpace(fullDate));
         }
     }

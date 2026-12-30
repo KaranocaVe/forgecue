@@ -500,4 +500,31 @@
   <data name="Settings_Accounts_ProviderCount_Few" xml:space="preserve"><value>{0} providers</value></data>
   <data name="Settings_Accounts_ProviderCount_Many" xml:space="preserve"><value>{0} providers</value></data>
   <data name="Settings_Accounts_ProviderCount_Other" xml:space="preserve"><value>{0} providers</value></data>
+  <data name="Accessibility_Selected" xml:space="preserve"><value>Selected</value></data>
+  <data name="Action_ClearFilters" xml:space="preserve"><value>Clear search &amp; filters</value></data>
+  <data name="AddAccount_Connecting" xml:space="preserve"><value>Verifying credentials and connecting…</value></data>
+  <data name="AddAccount_HostnameRequired" xml:space="preserve"><value>Enter a hostname or service URL to connect.</value></data>
+  <data name="AddAccount_UsernameRequired" xml:space="preserve"><value>Enter a username or email to connect.</value></data>
+  <data name="Category_GitForge" xml:space="preserve"><value>Git forges</value></data>
+  <data name="Category_CodeReview" xml:space="preserve"><value>Code review</value></data>
+  <data name="Category_IssueTracker" xml:space="preserve"><value>Issue trackers</value></data>
+  <data name="Category_Community" xml:space="preserve"><value>Developer communities</value></data>
+  <data name="Category_Observability" xml:space="preserve"><value>Observability &amp; alerts</value></data>
+  <data name="Category_PushRelay" xml:space="preserve"><value>Push relays</value></data>
+  <data name="Category_Feed" xml:space="preserve"><value>Feeds</value></data>
+  <data name="Confirm_ResetSettingsTitle" xml:space="preserve"><value>Reset settings to defaults?</value></data>
+  <data name="Confirm_ResetSettingsBody" xml:space="preserve"><value>Restores defaults while preserving connected accounts, language, and filters.</value></data>
+  <data name="Confirm_ResetConfigFileTitle" xml:space="preserve"><value>Reset configuration file?</value></data>
+  <data name="Confirm_ResetConfigFileBody" xml:space="preserve"><value>Rewrites config.json to clean factory defaults while keeping enrolled accounts.</value></data>
+  <data name="Date_Today" xml:space="preserve"><value>Today</value></data>
+  <data name="Date_Yesterday" xml:space="preserve"><value>Yesterday</value></data>
+  <data name="Date_GroupYearFormat" xml:space="preserve"><value>MMM d, yyyy</value></data>
+  <data name="Empty_InboxZeroSubtitle" xml:space="preserve"><value>You have no unread notifications right now.</value></data>
+  <data name="Empty_NoMatchesTitle" xml:space="preserve"><value>No matching notifications</value></data>
+  <data name="Empty_NoMatchesSubtitle" xml:space="preserve"><value>No notifications match your current search or view filter.</value></data>
+  <data name="Empty_OfflineTitle" xml:space="preserve"><value>You're offline</value></data>
+  <data name="Empty_OfflineSubtitle" xml:space="preserve"><value>No cached notifications are available in this view. Reconnect and retry to sync.</value></data>
+  <data name="Settings_ImportGitify_Placeholder" xml:space="preserve"><value>C:\path\to\gitify-config.json</value></data>
+  <data name="Settings_ReadOnlyConfigTitle" xml:space="preserve"><value>Configuration is read-only</value></data>
+  <data name="Settings_ReadOnlyConfigMessage" xml:space="preserve"><value>Settings cannot be modified while config.json is read-only or uses a newer schema version. Use Reload or Reset configuration file under Advanced to recover.</value></data>
 </root>

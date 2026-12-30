@@ -500,4 +500,31 @@
   <data name="Settings_Accounts_ProviderCount_Few" xml:space="preserve"><value>{0} 種類のプロバイダー</value></data>
   <data name="Settings_Accounts_ProviderCount_Many" xml:space="preserve"><value>{0} 種類のプロバイダー</value></data>
   <data name="Settings_Accounts_ProviderCount_Other" xml:space="preserve"><value>{0} 種類のプロバイダー</value></data>
+  <data name="Accessibility_Selected" xml:space="preserve"><value>選択済み</value></data>
+  <data name="Action_ClearFilters" xml:space="preserve"><value>検索とフィルターをクリア</value></data>
+  <data name="AddAccount_Connecting" xml:space="preserve"><value>認証情報を確認して接続しています…</value></data>
+  <data name="AddAccount_HostnameRequired" xml:space="preserve"><value>接続するにはホスト名またはサービス URL を入力してください。</value></data>
+  <data name="AddAccount_UsernameRequired" xml:space="preserve"><value>接続するにはユーザー名またはメールアドレスを入力してください。</value></data>
+  <data name="Category_GitForge" xml:space="preserve"><value>Git ホスティング</value></data>
+  <data name="Category_CodeReview" xml:space="preserve"><value>コードレビュー</value></data>
+  <data name="Category_IssueTracker" xml:space="preserve"><value>イシュートラッカー</value></data>
+  <data name="Category_Community" xml:space="preserve"><value>開発者コミュニティ</value></data>
+  <data name="Category_Observability" xml:space="preserve"><value>監視とアラート</value></data>
+  <data name="Category_PushRelay" xml:space="preserve"><value>プッシュリレー</value></data>
+  <data name="Category_Feed" xml:space="preserve"><value>フィード</value></data>
+  <data name="Confirm_ResetSettingsTitle" xml:space="preserve"><value>設定を既定値にリセットしますか？</value></data>
+  <data name="Confirm_ResetSettingsBody" xml:space="preserve"><value>登録済みアカウント、言語、フィルターを保持したまま設定を既定値に戻します。</value></data>
+  <data name="Confirm_ResetConfigFileTitle" xml:space="preserve"><value>設定ファイルをリセットしますか？</value></data>
+  <data name="Confirm_ResetConfigFileBody" xml:space="preserve"><value>登録済みアカウントを保持したまま、config.json を初期状態に書き換えます。</value></data>
+  <data name="Date_Today" xml:space="preserve"><value>今日</value></data>
+  <data name="Date_Yesterday" xml:space="preserve"><value>昨日</value></data>
+  <data name="Date_GroupYearFormat" xml:space="preserve"><value>yyyy年M月d日</value></data>
+  <data name="Empty_InboxZeroSubtitle" xml:space="preserve"><value>現在、未読の通知はありません。</value></data>
+  <data name="Empty_NoMatchesTitle" xml:space="preserve"><value>一致する通知がありません</value></data>
+  <data name="Empty_NoMatchesSubtitle" xml:space="preserve"><value>現在の検索条件または表示フィルターに一致する通知はありません。</value></data>
+  <data name="Empty_OfflineTitle" xml:space="preserve"><value>オフラインです</value></data>
+  <data name="Empty_OfflineSubtitle" xml:space="preserve"><value>このビューにキャッシュ済みの通知はありません。再接続してから同期を再試行してください。</value></data>
+  <data name="Settings_ImportGitify_Placeholder" xml:space="preserve"><value>C:\path\to\gitify-config.json</value></data>
+  <data name="Settings_ReadOnlyConfigTitle" xml:space="preserve"><value>設定は読み取り専用です</value></data>
+  <data name="Settings_ReadOnlyConfigMessage" xml:space="preserve"><value>config.json が読み取り専用、または新しいスキーマバージョンのため設定を変更できません。「詳細設定」で再読み込みまたは設定ファイルのリセットを実行して復旧してください。</value></data>
 </root>

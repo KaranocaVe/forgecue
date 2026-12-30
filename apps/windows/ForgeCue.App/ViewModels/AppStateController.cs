@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using ForgeCue.App.Services;
 using ForgeCue.Core;
 using Microsoft.UI.Dispatching;
@@ -16,6 +17,7 @@ public sealed class AppStateController : IAsyncDisposable
     private readonly DispatcherQueue _dispatcher;
     private ForgeCueSubscriptionHandle? _subscription;
     private Dictionary<string, CabiProviderDescriptor> _providersById = new(StringComparer.OrdinalIgnoreCase);
+    private string? _lastConfigSignature;
     private bool _lastConfigFetchRead;
     private bool _disposed;
 
@@ -45,6 +47,12 @@ public sealed class AppStateController : IAsyncDisposable
 
     public bool HasAnyNonDestructiveDoneAccount => Snapshot.Accounts.Any(static a =>
         a.Capabilities.IsSafeForAutoDone);
+
+    public bool HasActiveSearchOrViewFilter =>
+        !string.IsNullOrWhiteSpace(SearchQuery) ||
+        !string.Equals(ActiveCategory, "all", StringComparison.OrdinalIgnoreCase) ||
+        !string.IsNullOrWhiteSpace(ActiveAccountId) ||
+        !string.IsNullOrWhiteSpace(ActiveRepository);
 
     public event Action? StateChanged;
     public event Action<CabiSyncProgress>? SyncProgressUpdated;
@@ -98,6 +106,7 @@ public sealed class AppStateController : IAsyncDisposable
             StringComparer.OrdinalIgnoreCase);
 
         Config = Client.GetConfig();
+        _lastConfigSignature = TrySerializeConfigSignature(Config);
         GroupBy = string.IsNullOrWhiteSpace(Config.Ui.GroupBy) ? "REPOSITORY" : Config.Ui.GroupBy;
         _lastConfigFetchRead = Config.Settings.FetchReadNotifications;
         ShowRead = _lastConfigFetchRead;
@@ -162,13 +171,38 @@ public sealed class AppStateController : IAsyncDisposable
         if (_disposed) return;
         Snapshot = Client.GetSnapshot();
         Config = Client.GetConfig();
+        _lastConfigSignature = TrySerializeConfigSignature(Config);
         GroupBy = string.IsNullOrWhiteSpace(Config.Ui.GroupBy) ? "REPOSITORY" : Config.Ui.GroupBy;
         SyncShowReadFromConfig(Config);
         Loc.SetLanguage(Config.Ui.Language);
         ClearStaleSelectionIfAccountMissing();
         RefreshDerivedReads();
-        ConfigUpdated?.Invoke(Config);
+        NotifyConfigUpdatedIfChanged(Config);
         StateChanged?.Invoke();
+    }
+
+    private static string? TrySerializeConfigSignature(ForgeCueConfigDocument config)
+    {
+        try
+        {
+            return JsonSerializer.Serialize(config, ForgeCueJson.PatchWriteOptions);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private void NotifyConfigUpdatedIfChanged(ForgeCueConfigDocument config)
+    {
+        string? signature = TrySerializeConfigSignature(config);
+        if (signature is not null && string.Equals(signature, _lastConfigSignature, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _lastConfigSignature = signature;
+        ConfigUpdated?.Invoke(config);
     }
 
     private void SyncShowReadFromConfig(ForgeCueConfigDocument config)
@@ -236,7 +270,7 @@ public sealed class AppStateController : IAsyncDisposable
                 GroupBy = string.IsNullOrWhiteSpace(Config.Ui.GroupBy) ? "REPOSITORY" : Config.Ui.GroupBy;
                 SyncShowReadFromConfig(Config);
                 Loc.SetLanguage(Config.Ui.Language);
-                ConfigUpdated?.Invoke(Config);
+                NotifyConfigUpdatedIfChanged(Config);
             }
 
             Snapshot = Client.GetSnapshot();
@@ -304,12 +338,22 @@ public sealed class AppStateController : IAsyncDisposable
         StateChanged?.Invoke();
     }
 
+    public void ClearSearchAndFilters()
+    {
+        SearchQuery = string.Empty;
+        ActiveCategory = "all";
+        ActiveAccountId = null;
+        ActiveRepository = null;
+        StateChanged?.Invoke();
+    }
+
     public void SetGroupBy(string groupBy)
     {
         if (string.IsNullOrWhiteSpace(groupBy)) return;
         GroupBy = groupBy;
 
-        if (!string.Equals(Config.Ui.GroupBy, groupBy, StringComparison.OrdinalIgnoreCase))
+        if (!Snapshot.ConfigStatus.ReadOnly &&
+            !string.Equals(Config.Ui.GroupBy, groupBy, StringComparison.OrdinalIgnoreCase))
         {
             AsyncHelper.SafeFireAndForget(
                 () => PatchConfigAsync(new { ui = new { groupBy } }),
@@ -368,7 +412,16 @@ public sealed class AppStateController : IAsyncDisposable
 
         List<CabiNotificationGroup> rawGroups = Client.QueryGroups(query);
         IReadOnlyDictionary<string, CabiAccount> accounts = AccountsById();
-        return rawGroups.Select(g => new NotificationGroupViewModel(g, accounts, _providersById, Loc, dark, wrapTitle)).ToList();
+        bool stickyHeaders = Config.Ui.StickyRepositoryHeaders;
+        return rawGroups.Select(g => new NotificationGroupViewModel(
+            g,
+            accounts,
+            _providersById,
+            Loc,
+            dark,
+            wrapTitle,
+            IsDarkDimmed,
+            stickyHeaders)).ToList();
     }
 
     public (List<TrayProviderGroupViewModel> Groups, int RemainingCount) QueryGroupsForFlyout(
@@ -389,6 +442,9 @@ public sealed class AppStateController : IAsyncDisposable
 
         List<CabiNotificationGroup> rawGroups = Client.QueryGroups(query);
         IReadOnlyDictionary<string, CabiAccount> accounts = AccountsById();
+        Dictionary<string, int> forgeCounts = Snapshot.Accounts
+            .GroupBy(static a => a.Forge, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(static g => g.Key, static g => g.Count(), StringComparer.OrdinalIgnoreCase);
 
         int totalCount = rawGroups.Sum(static g => g.Notifications.Count);
         int remainingBudget = Math.Max(0, maxVisibleCards);
@@ -413,6 +469,15 @@ public sealed class AppStateController : IAsyncDisposable
             string providerName = !string.IsNullOrWhiteSpace(group.Subtitle)
                 ? group.Subtitle
                 : GetProviderDisplayName(forge);
+
+            int sameForgeCount = forgeCounts.TryGetValue(forge, out int count) ? count : 1;
+            if (sameForgeCount > 1 &&
+                !string.IsNullOrWhiteSpace(group.AccountId) &&
+                accounts.TryGetValue(group.AccountId, out CabiAccount? ownerAcct))
+            {
+                providerName = $"{providerName} · {NotificationItemViewModel.FormatAccountHandle(ownerAcct)}";
+            }
+
             string iconPathData = FluentIconHelper.ResolveProviderPathData(forge, sourceCategory);
 
             List<NotificationItemViewModel> vms = slice.Select(n => new NotificationItemViewModel(
@@ -665,7 +730,7 @@ public sealed class AppStateController : IAsyncDisposable
         GroupBy = string.IsNullOrWhiteSpace(Config.Ui.GroupBy) ? GroupBy : Config.Ui.GroupBy;
         SyncShowReadFromConfig(Config);
         Loc.SetLanguage(Config.Ui.Language);
-        ConfigUpdated?.Invoke(Config);
+        NotifyConfigUpdatedIfChanged(Config);
         StateChanged?.Invoke();
     }
 

@@ -49,6 +49,17 @@ public sealed partial class SettingsPage
         }
     }
 
+    private void GitifyImportPathBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        UpdateGitifyImportButtonState();
+    }
+
+    private void UpdateGitifyImportButtonState()
+    {
+        bool editable = _controller is null || !_controller.Snapshot.ConfigStatus.ReadOnly;
+        ImportGitifyButton.IsEnabled = editable && !string.IsNullOrWhiteSpace(GitifyImportPathBox.Text);
+    }
+
     private void BrowseGitify_Click(object sender, RoutedEventArgs e)
     {
         if (_controller is null || _ownerHwnd == 0) return;
@@ -94,34 +105,70 @@ public sealed partial class SettingsPage
 
     private void ResetSettings_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is null) return;
-        try
+        if (_controller is null || XamlRoot is null) return;
+
+        AsyncHelper.SafeFireAndForget(async () =>
         {
-            _controller.Client.ResetSettings();
-            _controller.ReloadFromEngine();
-            PopulateAll(forceRebuild: true);
-            ShowInfo(InfoBarSeverity.Success, _controller.Loc.Get("Settings_Msg_SettingsReset"));
-        }
-        catch (Exception ex)
-        {
-            ShowInfo(InfoBarSeverity.Error, ex.Message);
-        }
+            if (_controller is null || XamlRoot is null) return;
+            var dialog = new ContentDialog
+            {
+                Title = _controller.Loc.Get("Confirm_ResetSettingsTitle"),
+                Content = _controller.Loc.Get("Confirm_ResetSettingsBody"),
+                PrimaryButtonText = _controller.Loc.Get("Action_ResetSettings"),
+                CloseButtonText = _controller.Loc.Get("Action_Cancel"),
+                DefaultButton = ContentDialogButton.Close,
+            };
+            DialogService.PrepareDialog(
+                dialog,
+                XamlRoot,
+                ActualTheme,
+                _controller.IsDarkTheme,
+                _controller.IsDarkDimmed,
+                isDestructive: true);
+
+            ContentDialogResult? res = await DialogService.TryShowContentDialogAsync(dialog);
+            if (res == ContentDialogResult.Primary)
+            {
+                _controller.Client.ResetSettings();
+                _controller.ReloadFromEngine();
+                PopulateAll(forceRebuild: true);
+                ShowInfo(InfoBarSeverity.Success, _controller.Loc.Get("Settings_Msg_SettingsReset"));
+            }
+        }, ex => ShowInfo(InfoBarSeverity.Error, ex.Message));
     }
 
     private void ResetConfigFile_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is null) return;
-        try
+        if (_controller is null || XamlRoot is null) return;
+
+        AsyncHelper.SafeFireAndForget(async () =>
         {
-            _controller.Client.ResetConfigFile();
-            _controller.ReloadFromEngine();
-            PopulateAll(forceRebuild: true);
-            ShowInfo(InfoBarSeverity.Success, _controller.Loc.Get("Settings_Msg_ConfigReset"));
-        }
-        catch (Exception ex)
-        {
-            ShowInfo(InfoBarSeverity.Error, ex.Message);
-        }
+            if (_controller is null || XamlRoot is null) return;
+            var dialog = new ContentDialog
+            {
+                Title = _controller.Loc.Get("Confirm_ResetConfigFileTitle"),
+                Content = _controller.Loc.Get("Confirm_ResetConfigFileBody"),
+                PrimaryButtonText = _controller.Loc.Get("Action_ResetConfigFile"),
+                CloseButtonText = _controller.Loc.Get("Action_Cancel"),
+                DefaultButton = ContentDialogButton.Close,
+            };
+            DialogService.PrepareDialog(
+                dialog,
+                XamlRoot,
+                ActualTheme,
+                _controller.IsDarkTheme,
+                _controller.IsDarkDimmed,
+                isDestructive: true);
+
+            ContentDialogResult? res = await DialogService.TryShowContentDialogAsync(dialog);
+            if (res == ContentDialogResult.Primary)
+            {
+                _controller.Client.ResetConfigFile();
+                _controller.ReloadFromEngine();
+                PopulateAll(forceRebuild: true);
+                ShowInfo(InfoBarSeverity.Success, _controller.Loc.Get("Settings_Msg_ConfigReset"));
+            }
+        }, ex => ShowInfo(InfoBarSeverity.Error, ex.Message));
     }
 
     private void FullReset_Click(object sender, RoutedEventArgs e)

@@ -11,7 +11,19 @@
 
     <Grid
         x:Name="FlyoutRootGrid"
-        Background="Transparent">
+        Background="Transparent"
+        KeyDown="FlyoutRootGrid_KeyDown">
+        <Grid.Resources>
+            <Style x:Key="TrayCardBorderStyle" TargetType="Border">
+                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+            </Style>
+        </Grid.Resources>
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Key="Escape" Invoked="EscapeAccelerator_Invoked" />
+        </Grid.KeyboardAccelerators>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -146,18 +158,26 @@
                                     <ItemsControl ItemsSource="{x:Bind Items}">
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate x:DataType="vm:NotificationItemViewModel">
-                                                <Border
+                                                <ContentControl
                                                     Margin="0,0,0,5"
-                                                    Padding="12,8"
                                                     CornerRadius="8"
-                                                    BorderThickness="1"
-                                                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
-                                                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                                    IsTabStop="True"
+                                                    UseSystemFocusVisuals="True"
+                                                    HorizontalAlignment="Stretch"
+                                                    HorizontalContentAlignment="Stretch"
                                                     Tag="{x:Bind}"
+                                                    AutomationProperties.Name="{x:Bind Title}"
+                                                    KeyDown="TrayCard_KeyDown"
                                                     Tapped="TrayCard_Tapped"
                                                     PointerEntered="TrayRow_PointerEntered"
-                                                    PointerExited="TrayRow_PointerExited">
-                                                    <Grid>
+                                                    PointerExited="TrayRow_PointerExited"
+                                                    DataContextChanged="TrayRow_DataContextChanged"
+                                                    Unloaded="TrayRow_Unloaded">
+                                                    <Border
+                                                        Tag="TrayCardBorder"
+                                                        Padding="12,8"
+                                                        Style="{StaticResource TrayCardBorderStyle}">
+                                                        <Grid>
                                                         <StackPanel Spacing="3">
                                                             <!-- Top Micro-Line: Naked 13px Subject Icon + Repo | Timestamp + Optional All-Tab Dot -->
                                                             <Grid ColumnSpacing="8">
@@ -235,8 +255,7 @@
                                                             BorderThickness="1"
                                                             Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}"
                                                             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                                            Opacity="0"
-                                                            IsHitTestVisible="False">
+                                                            Visibility="Collapsed">
                                                             <StackPanel Orientation="Horizontal" Spacing="2">
                                                                 <Button
                                                                     Width="24"
@@ -290,7 +309,8 @@
                                                             </StackPanel>
                                                         </Border>
                                                     </Grid>
-                                                </Border>
+                                                    </Border>
+                                                </ContentControl>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>

@@ -261,7 +261,7 @@ public partial class App : Application
                 else if (action == "open_updates")
                 {
                     _mainWindow?.BringToForeground();
-                    _mainWindow?.ShowSettings("general");
+                    _mainWindow?.ShowSettings("general", scrollToUpdates: true);
                 }
                 else
                 {
@@ -433,7 +433,10 @@ public partial class App : Application
                         ? "paused"
                         : snap.Status;
 
-        _trayIconService.UpdateBadge(count, effectiveStatus);
+        _trayIconService.UpdateBadge(
+            count,
+            effectiveStatus,
+            useUnreadActiveIcon: _controller.Config.Platform.UseUnreadActiveIcon);
     }
 
 #if FORGECUE_DEMO_HARNESS

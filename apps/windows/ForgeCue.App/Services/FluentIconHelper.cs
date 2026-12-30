@@ -2,6 +2,7 @@ using System.Globalization;
 #if FORGECUE_DEMO_HARNESS
 using System.Text.RegularExpressions;
 #endif
+using ForgeCue.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
@@ -18,7 +19,7 @@ namespace ForgeCue.App.Services;
 /// </summary>
 public static partial class FluentIconHelper
 {
-    // Verified MIT Fluent 2 16x16 Regular path geometries (mirrors Styles/FluentIcons.xaml)
+    // Verified MIT Fluent 2 16x16 Regular path geometries
     public const string BranchRequest16 =
         "M13 10.05V5.5C13 4.12 11.88 3 10.5 3H8.71L9.85 1.85C10.05 1.66 10.05 1.34 9.85 1.15C9.66 0.95 9.34 0.95 9.15 1.15L7.15 3.15C6.95 3.34 6.95 3.66 7.15 3.85L9.15 5.85C9.34 6.05 9.66 6.05 9.85 5.85C10.05 5.66 10.05 5.34 9.85 5.15L8.71 4H10.5C11.33 4 12 4.67 12 5.5V10.05C10.86 10.28 10 11.29 10 12.5C10 13.88 11.12 15 12.5 15C13.88 15 15 13.88 15 12.5C15 11.29 14.14 10.28 13 10.05ZM12.5 14C11.67 14 11 13.33 11 12.5C11 11.67 11.67 11 12.5 11C13.33 11 14 11.67 14 12.5C14 13.33 13.33 14 12.5 14ZM6 3.5C6 2.12 4.88 1 3.5 1C2.12 1 1 2.12 1 3.5C1 4.71 1.86 5.72 3 5.95V10.051C1.86 10.283 1 11.293 1 12.5C1 13.879 2.122 15 3.5 15C4.878 15 6 13.879 6 12.5C6 11.292 5.14 10.283 4 10.051V5.95C5.14 5.72 6 4.71 6 3.5ZM2 3.5C2 2.67 2.67 2 3.5 2C4.33 2 5 2.67 5 3.5C5 4.33 4.33 5 3.5 5C2.67 5 2 4.33 2 3.5ZM5 12.5C5 13.327 4.327 14 3.5 14C2.673 14 2 13.327 2 12.5C2 11.673 2.673 11 3.5 11C4.327 11 5 11.673 5 12.5Z";
 
@@ -46,7 +47,7 @@ public static partial class FluentIconHelper
     public const string AlertOff16 =
         "M11.2929 12L14.1464 14.8536C14.3417 15.0488 14.6583 15.0488 14.8536 14.8536C15.0488 14.6583 15.0488 14.3417 14.8536 14.1464L1.85355 1.14645C1.65829 0.951184 1.34171 0.951184 1.14645 1.14645C0.951184 1.34171 0.951184 1.65829 1.14645 1.85355L3.91116 4.61827C3.64722 5.19081 3.50001 5.82823 3.50001 6.50005V8.90144L2.5357 11.3145C2.47415 11.4685 2.49299 11.6431 2.58601 11.7804C2.67904 11.9178 2.83412 12 3 12H6C6 13.1084 6.89164 14 8 14C9.10835 14 10 13.1084 10 12H11.2929ZM10.2929 11H3.73826L4.46431 9.18319C4.48789 9.12418 4.50001 9.0612 4.50001 8.99765V6.50005C4.50001 6.11116 4.56343 5.73709 4.6805 5.38761L10.2929 11ZM8 13C7.44393 13 7 12.5561 7 12H9C9 12.5561 8.55607 13 8 13ZM11.6896 9.56832L11.5357 9.18319C11.5121 9.12418 11.5 9.0612 11.5 8.99765V6.50005C11.5 4.56705 9.933 3.00005 8.00001 3.00005C7.19186 3.00005 6.44769 3.27394 5.85526 3.73397L5.1438 3.02251C5.92076 2.38363 6.91559 2.00005 8.00001 2.00005C10.4853 2.00005 12.5 4.01476 12.5 6.50005V8.90144L13.4643 11.3145C13.4701 11.3289 13.4751 11.3435 13.4795 11.3582L11.6896 9.56832Z";
 
-    // 15 Distinct 16x16 Fluent-Weight Provider PathIcon Geometries (v3, mirrors Styles/FluentIcons.xaml)
+    // 15 Distinct 16x16 Fluent-Weight Provider PathIcon Geometries (v3)
     public const string ProviderGitHub16 =
         "M8 1.25C4.27 1.25 1.25 4.27 1.25 8C1.25 10.98 3.18 13.51 5.87 14.41C6.21 14.47 6.33 14.26 6.33 14.08C6.33 13.92 6.32 13.48 6.32 12.91C4.44 13.32 4.05 12.01 4.05 12.01C3.74 11.23 3.3 11.02 3.3 11.02C2.69 10.6 3.35 10.61 3.35 10.61C4.03 10.66 4.38 11.31 4.38 11.31C4.98 12.34 5.96 12.04 6.35 11.87C6.41 11.43 6.59 11.13 6.78 10.96C5.28 10.79 3.7 10.21 3.7 7.62C3.7 6.88 3.96 6.28 4.4 5.8C4.33 5.63 4.1 4.94 4.46 4.01C4.46 4.01 5.03 3.83 6.32 4.7C6.86 4.55 7.43 4.48 8 4.48C8.57 4.48 9.14 4.55 9.68 4.7C10.97 3.83 11.54 4.01 11.54 4.01C11.9 4.94 11.67 5.63 11.6 5.8C12.04 6.28 12.3 6.88 12.3 7.62C12.3 10.22 10.72 10.79 9.21 10.95C9.45 11.16 9.67 11.57 9.67 12.2C9.67 13.1 9.66 13.83 9.66 14.08C9.66 14.26 9.78 14.48 10.13 14.41C12.82 13.51 14.75 10.98 14.75 8C14.75 4.27 11.73 1.25 8 1.25Z";
 
@@ -207,6 +208,13 @@ public static partial class FluentIconHelper
         string category,
         bool isDark)
     {
+        if (IsHighContrast())
+        {
+            return (
+                ResolveHighContrastBrush("SystemColorHighlightColor", Color.FromArgb(255, 0x1A, 0xEB, 0xFF)),
+                ResolveHighContrastBrush("SystemColorWindowColor", Color.FromArgb(255, 0x00, 0x00, 0x00)));
+        }
+
         string forge = (forgeId ?? string.Empty).ToLowerInvariant();
         string cat = (category ?? string.Empty).ToLowerInvariant();
 
@@ -302,7 +310,7 @@ public static partial class FluentIconHelper
 
         if (st is "checksuite" or "check_suite" or "workflowrun" or "workflow_run" or "pipeline")
         {
-            if (s is "failure" or "failed")
+            if (s is "failure" or "failed" or "timed_out" or "action_required" or "cancelled")
             {
                 var (fg, bg) = SemanticCritical(isDark);
                 return (null, GlyphStatusError, fg, bg);
@@ -350,7 +358,7 @@ public static partial class FluentIconHelper
         {
             "open" or "reopened" or "success" or "passing" or "resolved" or "answered" => SemanticSuccess(isDark),
             "merged" or "completed" => SemanticMerged(isDark),
-            "failure" or "failed" or "unresolved" or "action_required" or "timed_out" => SemanticCritical(isDark),
+            "failure" or "failed" or "unresolved" or "action_required" or "timed_out" or "cancelled" => SemanticCritical(isDark),
             "in_progress" or "merge_queue" or "pending" or "queued" or "requested" or "waiting" => SemanticAttention(isDark),
             _ => SemanticNeutral(isDark),
         };
@@ -385,19 +393,12 @@ public static partial class FluentIconHelper
         uint checksFailed,
         bool isDark)
     {
-        string st = (checksStatus ?? string.Empty).ToLowerInvariant();
-        if (checksFailed > 0 || st == "failure")
+        return InboxPresentationFormatter.ClassifyCheckStatus(checksStatus, checksFailed) switch
         {
-            var (fg, bg) = SemanticCritical(isDark);
-            return (GlyphStatusError, fg, bg);
-        }
-        if (st == "success")
-        {
-            var (fg, bg) = SemanticSuccess(isDark);
-            return (GlyphStatusCheck, fg, bg);
-        }
-        var (aFg, aBg) = SemanticAttention(isDark);
-        return (GlyphStatusSync, aFg, aBg);
+            "failure" => (GlyphStatusError, SemanticCritical(isDark).Foreground, SemanticCritical(isDark).Background),
+            "success" => (GlyphStatusCheck, SemanticSuccess(isDark).Foreground, SemanticSuccess(isDark).Background),
+            _ => (GlyphStatusSync, SemanticAttention(isDark).Foreground, SemanticAttention(isDark).Background),
+        };
     }
 
     /// <summary>
@@ -430,7 +431,40 @@ public static partial class FluentIconHelper
         ("ExpanderHeaderBorderBrush", Color.FromArgb(255, 0x44, 0x4C, 0x56)),
         ("ExpanderContentBackground", Color.FromArgb(255, 0x26, 0x2C, 0x34)),
         ("ExpanderContentBorderBrush", Color.FromArgb(255, 0x44, 0x4C, 0x56)),
+        ("ListViewItemBackgroundPointerOver", Color.FromArgb(255, 0x32, 0x39, 0x42)),
+        ("ListViewItemBackgroundSelected", Color.FromArgb(255, 0x37, 0x3E, 0x47)),
+        ("ListViewItemBackgroundSelectedPointerOver", Color.FromArgb(255, 0x3D, 0x45, 0x50)),
+        ("ListViewItemBackgroundSelectedPressed", Color.FromArgb(255, 0x32, 0x39, 0x42)),
     ];
+
+    /// <summary>
+    /// Returns an opaque theme-matching surface brush for sticky group headers so scrolled rows
+    /// never bleed through translucent card fills, or <c>Transparent</c> when sticky headers are off.
+    /// </summary>
+    public static SolidColorBrush ResolveStickyGroupHeaderBrush(
+        bool stickyHeadersEnabled,
+        bool isDark,
+        bool isDarkDimmed)
+    {
+        if (!stickyHeadersEnabled)
+        {
+            return new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
+        }
+
+        if (IsHighContrast())
+        {
+            return ResolveHighContrastBrush("SystemColorWindowColor", Color.FromArgb(255, 0x00, 0x00, 0x00));
+        }
+
+        if (isDark)
+        {
+            return isDarkDimmed
+                ? new SolidColorBrush(Color.FromArgb(255, 0x2D, 0x33, 0x3B))
+                : new SolidColorBrush(Color.FromArgb(255, 0x2B, 0x2B, 0x2B));
+        }
+
+        return new SolidColorBrush(Color.FromArgb(255, 0xFC, 0xFC, 0xFC));
+    }
 
     public static bool IsHighContrast()
     {
@@ -470,8 +504,8 @@ public static partial class FluentIconHelper
         if (IsHighContrast())
         {
             return (
-                ResolveHighContrastBrush("SystemColorHighlightTextColor", Color.FromArgb(255, 0xFF, 0xFF, 0xFF)),
-                ResolveHighContrastBrush("SystemColorHighlightColor", Color.FromArgb(255, 0x1A, 0xEB, 0xFF)));
+                ResolveHighContrastBrush("SystemColorHighlightColor", Color.FromArgb(255, 0x1A, 0xEB, 0xFF)),
+                ResolveHighContrastBrush("SystemColorWindowColor", Color.FromArgb(255, 0x00, 0x00, 0x00)));
         }
 
         return isDark
@@ -557,6 +591,13 @@ public static partial class FluentIconHelper
         string? hex,
         bool isDark)
     {
+        if (IsHighContrast())
+        {
+            SolidColorBrush hcFg = ResolveHighContrastBrush("SystemColorWindowTextColor", Color.FromArgb(255, 0xFF, 0xFF, 0xFF));
+            SolidColorBrush hcBg = ResolveHighContrastBrush("SystemColorWindowColor", Color.FromArgb(255, 0x00, 0x00, 0x00));
+            return (hcFg, hcBg, hcFg);
+        }
+
         Color baseColor = ParseHexColor(hex);
         RgbToHsl(baseColor.R, baseColor.G, baseColor.B, out double h, out double s, out double l);
 

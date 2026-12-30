@@ -500,4 +500,31 @@
   <data name="Settings_Accounts_ProviderCount_Few" xml:space="preserve"><value>{0} 种服务提供商</value></data>
   <data name="Settings_Accounts_ProviderCount_Many" xml:space="preserve"><value>{0} 种服务提供商</value></data>
   <data name="Settings_Accounts_ProviderCount_Other" xml:space="preserve"><value>{0} 种服务提供商</value></data>
+  <data name="Accessibility_Selected" xml:space="preserve"><value>已选中</value></data>
+  <data name="Action_ClearFilters" xml:space="preserve"><value>清除搜索与筛选</value></data>
+  <data name="AddAccount_Connecting" xml:space="preserve"><value>正在验证凭据并连接…</value></data>
+  <data name="AddAccount_HostnameRequired" xml:space="preserve"><value>请输入主机名或服务 URL 以连接。</value></data>
+  <data name="AddAccount_UsernameRequired" xml:space="preserve"><value>请输入用户名或邮箱以连接。</value></data>
+  <data name="Category_GitForge" xml:space="preserve"><value>代码托管</value></data>
+  <data name="Category_CodeReview" xml:space="preserve"><value>代码评审</value></data>
+  <data name="Category_IssueTracker" xml:space="preserve"><value>议题跟踪</value></data>
+  <data name="Category_Community" xml:space="preserve"><value>开发者社区</value></data>
+  <data name="Category_Observability" xml:space="preserve"><value>监控与告警</value></data>
+  <data name="Category_PushRelay" xml:space="preserve"><value>推送中继</value></data>
+  <data name="Category_Feed" xml:space="preserve"><value>订阅源</value></data>
+  <data name="Confirm_ResetSettingsTitle" xml:space="preserve"><value>重置偏好设置为默认值？</value></data>
+  <data name="Confirm_ResetSettingsBody" xml:space="preserve"><value>将恢复默认偏好，同时保留已连接账号、语言与筛选规则。</value></data>
+  <data name="Confirm_ResetConfigFileTitle" xml:space="preserve"><value>重置配置文件？</value></data>
+  <data name="Confirm_ResetConfigFileBody" xml:space="preserve"><value>将 config.json 重写为默认配置，同时保留已连接账号。</value></data>
+  <data name="Date_Today" xml:space="preserve"><value>今天</value></data>
+  <data name="Date_Yesterday" xml:space="preserve"><value>昨天</value></data>
+  <data name="Date_GroupYearFormat" xml:space="preserve"><value>yyyy年M月d日</value></data>
+  <data name="Empty_InboxZeroSubtitle" xml:space="preserve"><value>当前没有未读通知。</value></data>
+  <data name="Empty_NoMatchesTitle" xml:space="preserve"><value>没有匹配的通知</value></data>
+  <data name="Empty_NoMatchesSubtitle" xml:space="preserve"><value>当前搜索词或视图筛选条件没有匹配的通知。</value></data>
+  <data name="Empty_OfflineTitle" xml:space="preserve"><value>当前处于离线状态</value></data>
+  <data name="Empty_OfflineSubtitle" xml:space="preserve"><value>此视图下暂无缓存通知。重新联网后请重试同步。</value></data>
+  <data name="Settings_ImportGitify_Placeholder" xml:space="preserve"><value>C:\路径\gitify-config.json</value></data>
+  <data name="Settings_ReadOnlyConfigTitle" xml:space="preserve"><value>配置文件为只读状态</value></data>
+  <data name="Settings_ReadOnlyConfigMessage" xml:space="preserve"><value>当 config.json 为只读或使用更新的架构版本时无法修改设置。请前往「高级」使用重新加载或重置配置文件以恢复。</value></data>
 </root>

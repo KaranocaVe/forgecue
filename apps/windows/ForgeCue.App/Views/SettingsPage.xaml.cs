@@ -3,6 +3,7 @@ using ForgeCue.App.Services;
 using ForgeCue.App.ViewModels;
 using ForgeCue.Core;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
@@ -22,7 +23,9 @@ public sealed partial class SettingsPage : Page
     private string? _lastAccountsSignature;
     private string? _lastIncludeTokensSignature;
     private string? _lastExcludeTokensSignature;
+    private bool _requestedDarkDimmed;
     private bool _darkDimmedApplied;
+    private bool? _isTwoByTwoThemeGrid;
 
     public event Action? AddAccountRequested;
     public event Func<bool, int, bool>? TestNotificationRequested;
@@ -30,6 +33,71 @@ public sealed partial class SettingsPage : Page
     public SettingsPage()
     {
         InitializeComponent();
+        Loaded += (_, _) => UpdateResponsiveLayout();
+        SizeChanged += SettingsPage_SizeChanged;
+        ActualThemeChanged += SettingsPage_ActualThemeChanged;
+    }
+
+    private void SettingsPage_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        UpdateResponsiveLayout();
+    }
+
+    private void SettingsPage_ActualThemeChanged(FrameworkElement sender, object args)
+    {
+        ApplyDarkDimmedSurface(_requestedDarkDimmed, forceThemeReeval: false);
+    }
+
+    private void UpdateResponsiveLayout()
+    {
+        double w = ActualWidth;
+        if (w <= 0) return;
+
+        bool compactMargins = w < 720.0;
+        SettingsHeaderGrid.Margin = compactMargins ? new Thickness(16, 16, 16, 0) : new Thickness(36, 24, 36, 0);
+        SettingsInfoBarGrid.Margin = compactMargins ? new Thickness(16, 0, 16, 0) : new Thickness(36, 0, 36, 0);
+        SettingsContentGrid.Margin = compactMargins ? new Thickness(16, 12, 16, 24) : new Thickness(36, 12, 36, 36);
+
+        bool twoByTwo = w < 620.0;
+        if (_isTwoByTwoThemeGrid != twoByTwo)
+        {
+            _isTwoByTwoThemeGrid = twoByTwo;
+            ThemePreviewGrid.ColumnDefinitions.Clear();
+            ThemePreviewGrid.RowDefinitions.Clear();
+
+            int cols = twoByTwo ? 2 : 4;
+            int rows = twoByTwo ? 2 : 1;
+            for (int c = 0; c < cols; c++)
+            {
+                ThemePreviewGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            }
+            for (int r = 0; r < rows; r++)
+            {
+                ThemePreviewGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            }
+
+            ThemePreviewGrid.RowSpacing = twoByTwo ? 8 : 0;
+
+            Grid.SetRow(ThemeButtonSystem, 0);
+            Grid.SetColumn(ThemeButtonSystem, 0);
+            Grid.SetRow(ThemeButtonLight, 0);
+            Grid.SetColumn(ThemeButtonLight, 1);
+
+            if (twoByTwo)
+            {
+                Grid.SetRow(ThemeButtonDark, 1);
+                Grid.SetColumn(ThemeButtonDark, 0);
+                Grid.SetRow(ThemeButtonDarkDimmed, 1);
+                Grid.SetColumn(ThemeButtonDarkDimmed, 1);
+            }
+            else
+            {
+                Grid.SetRow(ThemeButtonDark, 0);
+                Grid.SetColumn(ThemeButtonDark, 2);
+                Grid.SetRow(ThemeButtonDarkDimmed, 0);
+                Grid.SetColumn(ThemeButtonDarkDimmed, 3);
+            }
+        }
     }
 
     public void BindOwnerWindow(nint hwnd)
@@ -37,8 +105,9 @@ public sealed partial class SettingsPage : Page
         _ownerHwnd = hwnd;
     }
 
-    public void ApplyDarkDimmedSurface(bool isDarkDimmed)
+    public void ApplyDarkDimmedSurface(bool isDarkDimmed, bool forceThemeReeval = true)
     {
+        _requestedDarkDimmed = isDarkDimmed;
         bool effectiveDimmed = isDarkDimmed && !FluentIconHelper.IsHighContrast();
         if (effectiveDimmed == _darkDimmedApplied)
         {
@@ -74,7 +143,7 @@ public sealed partial class SettingsPage : Page
             Resources.Remove("ToggleButtonBackgroundCheckedPressed");
         }
 
-        if (ActualTheme == ElementTheme.Dark)
+        if (forceThemeReeval && ActualTheme == ElementTheme.Dark)
         {
             ElementTheme prior = RequestedTheme;
             RequestedTheme = ElementTheme.Light;
@@ -206,6 +275,16 @@ public sealed partial class SettingsPage : Page
         });
     }
 
+    public void ScrollToUpdates()
+    {
+        UpdatesExpander.IsExpanded = true;
+        DispatcherQueue?.TryEnqueue(() =>
+        {
+            UpdatesExpander.UpdateLayout();
+            UpdatesExpander.StartBringIntoView();
+        });
+    }
+
     private void SettingsSelectorBar_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
         if (_suppressTabSelection) return;
@@ -221,6 +300,11 @@ public sealed partial class SettingsPage : Page
         FiltersSection.Visibility = normalized == "filters" ? Visibility.Visible : Visibility.Collapsed;
         AccountsSection.Visibility = normalized == "accounts" ? Visibility.Visible : Visibility.Collapsed;
         AdvancedSection.Visibility = normalized == "advanced" ? Visibility.Visible : Visibility.Collapsed;
+
+        // Dismiss tab-local feedback and reset scroll position when switching Settings tabs.
+        SettingsInfoBar.IsOpen = false;
+        SettingsInfoBar.Visibility = Visibility.Collapsed;
+        SettingsScrollViewer.ChangeView(null, 0, null, disableAnimation: true);
     }
 
     public void ConfigureDemoExpansion(string tab)
@@ -271,14 +355,22 @@ public sealed partial class SettingsPage : Page
         SecAppearanceText.Text = loc.Get("Settings_Sec_Appearance");
         ThemeCardHeaderText.Text = loc.Get("Settings_Theme_Header");
         ThemeCardDescriptionText.Text = loc.Get("Settings_Theme_Desc");
+        string themeSys = loc.Get("Theme_System");
+        string themeLight = loc.Get("Theme_Light");
+        string themeDark = loc.Get("Theme_Dark");
+        string themeDarkDimmed = loc.Get("Theme_DarkDimmed");
         ThemeCardLabelSystem.Text = loc.Get("Theme_SystemShort");
-        ThemeCardLabelLight.Text = loc.Get("Theme_Light");
-        ThemeCardLabelDark.Text = loc.Get("Theme_Dark");
-        ThemeCardLabelDarkDimmed.Text = loc.Get("Theme_DarkDimmed");
-        ToolTipService.SetToolTip(ThemeButtonSystem, loc.Get("Theme_System"));
-        ToolTipService.SetToolTip(ThemeButtonLight, loc.Get("Theme_Light"));
-        ToolTipService.SetToolTip(ThemeButtonDark, loc.Get("Theme_Dark"));
-        ToolTipService.SetToolTip(ThemeButtonDarkDimmed, loc.Get("Theme_DarkDimmed"));
+        ThemeCardLabelLight.Text = themeLight;
+        ThemeCardLabelDark.Text = themeDark;
+        ThemeCardLabelDarkDimmed.Text = themeDarkDimmed;
+        ToolTipService.SetToolTip(ThemeButtonSystem, themeSys);
+        ToolTipService.SetToolTip(ThemeButtonLight, themeLight);
+        ToolTipService.SetToolTip(ThemeButtonDark, themeDark);
+        ToolTipService.SetToolTip(ThemeButtonDarkDimmed, themeDarkDimmed);
+        AutomationProperties.SetName(ThemeButtonSystem, themeSys);
+        AutomationProperties.SetName(ThemeButtonLight, themeLight);
+        AutomationProperties.SetName(ThemeButtonDark, themeDark);
+        AutomationProperties.SetName(ThemeButtonDarkDimmed, themeDarkDimmed);
 
         LanguageSettingsCard.Header = loc.Get("Settings_Lang_Header");
         LanguageSettingsCard.Description = loc.Get("Settings_Lang_Desc");
@@ -399,6 +491,7 @@ public sealed partial class SettingsPage : Page
         RunConfigCheckButton.Content = loc.Get("Action_RunCheck");
         ImportGitifyCard.Header = loc.Get("Settings_ImportGitify_Header");
         ImportGitifyCard.Description = loc.Get("Settings_ImportGitify_Desc");
+        GitifyImportPathBox.PlaceholderText = loc.Get("Settings_ImportGitify_Placeholder");
         BrowseGitifyButton.Content = loc.Get("Action_Browse");
         ImportGitifyButton.Content = loc.Get("Action_Import");
         ResetForgeCueExpander.Header = loc.Get("Settings_Reset_Header");
@@ -496,14 +589,16 @@ public sealed partial class SettingsPage : Page
 
             HideBotsToggle.IsOn = cfg.Filters.HideBots;
 
-            string incSig = $"{currentLang}|{string.Join('\u001F', cfg.Filters.IncludeSearchTokens)}";
+            bool isReadOnly = _controller.Snapshot.ConfigStatus.ReadOnly;
+
+            string incSig = $"{currentLang}|{isReadOnly}|{string.Join('\u001F', cfg.Filters.IncludeSearchTokens)}";
             if (forceRebuild || !string.Equals(incSig, _lastIncludeTokensSignature, StringComparison.Ordinal))
             {
                 RenderTokenChips(IncludeTokensPanel, cfg.Filters.IncludeSearchTokens, isInclude: true);
                 _lastIncludeTokensSignature = incSig;
             }
 
-            string excSig = $"{currentLang}|{string.Join('\u001F', cfg.Filters.ExcludeSearchTokens)}";
+            string excSig = $"{currentLang}|{isReadOnly}|{string.Join('\u001F', cfg.Filters.ExcludeSearchTokens)}";
             if (forceRebuild || !string.Equals(excSig, _lastExcludeTokensSignature, StringComparison.Ordinal))
             {
                 RenderTokenChips(ExcludeTokensPanel, cfg.Filters.ExcludeSearchTokens, isInclude: false);
@@ -525,11 +620,79 @@ public sealed partial class SettingsPage : Page
             {
                 ConfigPathText.Text = _controller.Loc.Get("Settings_ConfigInMemory");
             }
+
+            ApplyReadOnlyConfigState(_controller.Snapshot.ConfigStatus);
         }
         finally
         {
             _loading = false;
         }
+    }
+
+    private void ApplyReadOnlyConfigState(CabiConfigStatus status)
+    {
+        if (_controller is null) return;
+        LocalizationService loc = _controller.Loc;
+        bool isReadOnly = status.ReadOnly;
+        bool showWarning = isReadOnly || !status.Valid || status.NewerSchema;
+
+        if (showWarning)
+        {
+            ReadOnlyConfigInfoBar.Severity = InfoBarSeverity.Warning;
+            ReadOnlyConfigInfoBar.Title = isReadOnly
+                ? loc.Get("Settings_ReadOnlyConfigTitle")
+                : loc.Get("Banner_ConfigWarningTitle");
+            ReadOnlyConfigInfoBar.Message = !string.IsNullOrWhiteSpace(status.Error)
+                ? status.Error
+                : (status.NewerSchema
+                    ? loc.Get("Banner_ConfigNewerSchema")
+                    : loc.Get("Settings_ReadOnlyConfigMessage"));
+            ReadOnlyConfigInfoBar.Visibility = Visibility.Visible;
+            ReadOnlyConfigInfoBar.IsOpen = true;
+        }
+        else
+        {
+            ReadOnlyConfigInfoBar.IsOpen = false;
+            ReadOnlyConfigInfoBar.Visibility = Visibility.Collapsed;
+        }
+
+        bool editable = !isReadOnly;
+        ThemeButtonSystem.IsEnabled = editable;
+        ThemeButtonLight.IsEnabled = editable;
+        ThemeButtonDark.IsEnabled = editable;
+        ThemeButtonDarkDimmed.IsEnabled = editable;
+        LanguageComboBox.IsEnabled = editable;
+        GroupByComboBox.IsEnabled = editable;
+        FetchIntervalBox.IsEnabled = editable;
+        OpenLinksComboBox.IsEnabled = editable;
+
+        FetchAllToggle.IsEnabled = editable;
+        DetailedEnrichmentToggle.IsEnabled = editable;
+        ParticipatingToggle.IsEnabled = editable;
+        FetchReadToggle.IsEnabled = editable;
+        MarkDoneOnOpenToggle.IsEnabled = editable;
+        MarkDoneOnUnsubscribeToggle.IsEnabled = editable;
+        DelayStateToggle.IsEnabled = editable;
+        WrapTitleToggle.IsEnabled = editable;
+
+        ShowToastsToggle.IsEnabled = editable;
+        PlaySoundToggle.IsEnabled = editable;
+        TrayCountToggle.IsEnabled = editable;
+        KeepOnBlurToggle.IsEnabled = editable;
+        HotKeyEnabledToggle.IsEnabled = editable;
+        HotKeyTextBox.IsEnabled = editable;
+        ApplyHotKeyButton.IsEnabled = editable;
+
+        HideBotsToggle.IsEnabled = editable;
+        IncludeTokenInput.IsEnabled = editable;
+        AddIncludeButton.IsEnabled = editable;
+        ExcludeTokenInput.IsEnabled = editable;
+        AddExcludeButton.IsEnabled = editable;
+
+        GitifyImportPathBox.IsEnabled = editable;
+        BrowseGitifyButton.IsEnabled = editable;
+        ResetSettingsButton.IsEnabled = editable;
+        UpdateGitifyImportButtonState();
     }
 
     private void PatchConfigFireAndForget(object patch, Action? onSucceeded = null)
@@ -541,7 +704,11 @@ public sealed partial class SettingsPage : Page
         {
             await controller.PatchConfigAsync(patch);
             onSucceeded?.Invoke();
-        }, ex => ShowInfo(InfoBarSeverity.Error, ex.Message));
+        }, ex =>
+        {
+            PopulateAll(forceRebuild: false);
+            ShowInfo(InfoBarSeverity.Error, ex.Message);
+        });
     }
 
     private void ShowInfo(InfoBarSeverity severity, string message)

@@ -32,6 +32,7 @@ public sealed partial class MainWindow : Window
     private bool _suppressThemeRefresh;
     private bool _isClosed;
     private string? _lastLocalizedLanguage;
+    private XamlRoot? _trackedXamlRoot;
     private DateTimeOffset _lastFocusNotifyUtc = DateTimeOffset.MinValue;
 
     public UIElement CaptureRoot => ShellRootGrid;
@@ -103,6 +104,64 @@ public sealed partial class MainWindow : Window
         int y = workArea.Y + Math.Max(0, (workArea.Height - heightPx) / 2);
 
         AppWindow.MoveAndResize(new RectInt32(x, y, widthPx, heightPx));
+        ApplyMinimumWindowSize();
+    }
+
+    private double ResolveCurrentScale()
+    {
+        double scale = ShellRootGrid.XamlRoot?.RasterizationScale ?? 0;
+        if (scale > 0)
+        {
+            return scale;
+        }
+
+        nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        uint dpi = PInvoke.GetDpiForWindow(new HWND(hwnd));
+        return dpi > 0 ? dpi / 96.0 : 1.0;
+    }
+
+    private void ApplyMinimumWindowSize()
+    {
+        if (_isClosed) return;
+        try
+        {
+            double scale = ResolveCurrentScale();
+            if (AppWindow.Presenter is OverlappedPresenter presenter)
+            {
+                presenter.PreferredMinimumWidth = (int)Math.Round(560.0 * scale);
+                presenter.PreferredMinimumHeight = (int)Math.Round(480.0 * scale);
+            }
+        }
+        catch
+        {
+            // Ignore presenter constraint errors on unsupported hosts.
+        }
+    }
+
+    private void AttachXamlRootWatcher()
+    {
+        XamlRoot? current = ShellRootGrid.XamlRoot;
+        if (ReferenceEquals(_trackedXamlRoot, current))
+        {
+            return;
+        }
+
+        if (_trackedXamlRoot is not null)
+        {
+            _trackedXamlRoot.Changed -= XamlRoot_Changed;
+        }
+
+        _trackedXamlRoot = current;
+        if (_trackedXamlRoot is not null)
+        {
+            _trackedXamlRoot.Changed += XamlRoot_Changed;
+        }
+    }
+
+    private void XamlRoot_Changed(XamlRoot sender, XamlRootChangedEventArgs args)
+    {
+        ApplyMinimumWindowSize();
+        FixTitleBarRightInsetPadding();
     }
 
     public void ResizeToDips(int widthDips, int heightDips)
@@ -117,40 +176,37 @@ public sealed partial class MainWindow : Window
 
     private void AppTitleBar_Loaded(object sender, RoutedEventArgs e)
     {
+        AttachXamlRootWatcher();
+        ApplyMinimumWindowSize();
         FixTitleBarRightInsetPadding();
         DispatcherQueue?.TryEnqueue(FixTitleBarRightInsetPadding);
     }
 
     /// <summary>
-    /// Guards against HiDPI double-scaling on <c>TitleBar</c>'s <c>RightPaddingColumn</c>
-    /// (where <c>AppWindow.TitleBar.RightInset</c> physical pixels can be applied without dividing
-    /// by <c>RasterizationScale</c>), reclaiming wasted drag space on narrow 680px windows.
+    /// Guards against HiDPI double-scaling or stale DPI column widths on <c>TitleBar</c>'s
+    /// <c>RightPaddingColumn</c> (including when dragging from 150%/200% back to 100% DPI),
+    /// reclaiming wasted drag space on narrow windows.
     /// </summary>
     private void FixTitleBarRightInsetPadding()
     {
         if (_isClosed) return;
         try
         {
-            double scale = ShellRootGrid.XamlRoot?.RasterizationScale ?? 0;
-            if (scale <= 0)
-            {
-                nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
-                uint dpi = PInvoke.GetDpiForWindow(new HWND(hwnd));
-                scale = dpi > 0 ? dpi / 96.0 : 1.0;
-            }
-
+            double scale = ResolveCurrentScale();
             int rightInsetPx = AppWindow.TitleBar.RightInset;
-            if (rightInsetPx <= 0 || scale <= 1.05) return;
+            if (rightInsetPx <= 0) return;
 
             double expectedDips = rightInsetPx / scale;
             Grid? layoutRoot = FindNamedChild<Grid>(AppTitleBar, "PART_LayoutRoot");
-            if (layoutRoot is not null && layoutRoot.ColumnDefinitions.Count >= 12)
+            if (layoutRoot is null || layoutRoot.ColumnDefinitions.Count == 0) return;
+
+            ColumnDefinition? rightPadCol = layoutRoot.FindName("RightPaddingColumn") as ColumnDefinition
+                ?? layoutRoot.ColumnDefinitions[^1];
+
+            if (rightPadCol is not null &&
+                (!rightPadCol.Width.IsAbsolute || Math.Abs(rightPadCol.Width.Value - expectedDips) > 2.0))
             {
-                ColumnDefinition rightPadCol = layoutRoot.ColumnDefinitions[11];
-                if (rightPadCol.Width.IsAbsolute && rightPadCol.Width.Value > expectedDips + 8.0)
-                {
-                    rightPadCol.Width = new GridLength(expectedDips);
-                }
+                rightPadCol.Width = new GridLength(expectedDips);
             }
         }
         catch
@@ -180,17 +236,22 @@ public sealed partial class MainWindow : Window
 
     private void ShellRootGrid_SizeChanged(object sender, SizeChangedEventArgs e)
     {
+        AttachXamlRootWatcher();
+        ApplyMinimumWindowSize();
         FixTitleBarRightInsetPadding();
         DispatcherQueue?.TryEnqueue(FixTitleBarRightInsetPadding);
 
         double w = e.NewSize.Width;
         if (w <= 0) return;
 
+        SyncStatusText.Visibility = w < 740 ? Visibility.Collapsed : Visibility.Visible;
+
         if (w < 800)
         {
             // TitleBar enters Compact mode (ContentPresenter HorizontalAlignment=Left, Margin=0,0,16,0)
             // below ~800px; keep TitleSearchBox within the remaining budget so narrow windows never clip.
-            double budget = Math.Max(96, w - 425);
+            double reserved = w < 740 ? 335 : 425;
+            double budget = Math.Max(96, w - reserved);
             TitleSearchBox.MinWidth = Math.Min(160, budget);
             TitleSearchBox.MaxWidth = 360;
             TitleSearchBox.Width = Math.Clamp(budget, TitleSearchBox.MinWidth, 260);
@@ -218,7 +279,7 @@ public sealed partial class MainWindow : Window
         }
 
         ApplyDarkDimmedResourceOverrides(_isDarkDimmed);
-        _settingsPage?.ApplyDarkDimmedSurface(_isDarkDimmed);
+        _settingsPage?.ApplyDarkDimmedSurface(_isDarkDimmed, forceThemeReeval: false);
 
         // Force WinUI {ThemeResource} re-evaluation when toggling between DARK / SYSTEM(Dark) and DARK_DIMMED.
         _suppressThemeRefresh = true;
@@ -302,6 +363,10 @@ public sealed partial class MainWindow : Window
     {
         if (_isClosed || _suppressThemeRefresh) return;
 
+        ApplyDarkDimmedResourceOverrides(_isDarkDimmed);
+        _inboxPage?.ApplyDarkDimmedSurface(_isDarkDimmed);
+        _settingsPage?.ApplyDarkDimmedSurface(_isDarkDimmed, forceThemeReeval: false);
+
         bool isDark = sender.ActualTheme == ElementTheme.Dark;
         _controller.SetEffectiveDarkTheme(isDark, _isDarkDimmed);
         DialogService.UpdateAppModalSmokeResources(isDark);
@@ -372,6 +437,13 @@ public sealed partial class MainWindow : Window
         {
             p.Restore();
         }
+
+        nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        if (hwnd != 0)
+        {
+            PInvoke.SetForegroundWindow(new HWND(hwnd));
+        }
+
         Activate();
     }
 
@@ -452,7 +524,7 @@ public sealed partial class MainWindow : Window
         _settingsPage?.ConfigureDemoExpansion(tab);
     }
 
-    public void ShowSettings(string tab = "general")
+    public void ShowSettings(string tab = "general", bool scrollToUpdates = false)
     {
         if (_isClosed) return;
 
@@ -470,7 +542,7 @@ public sealed partial class MainWindow : Window
             _settingsPage = ContentFrame.Content as SettingsPage;
             if (_settingsPage is not null)
             {
-                _settingsPage.ApplyDarkDimmedSurface(_isDarkDimmed);
+                _settingsPage.ApplyDarkDimmedSurface(_isDarkDimmed, forceThemeReeval: false);
                 _settingsPage.RequestedTheme = ShellRootGrid.RequestedTheme;
                 _settingsPage.BindOwnerWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
                 _settingsPage.BindUpdateService(_updateService);
@@ -482,7 +554,7 @@ public sealed partial class MainWindow : Window
         }
         else if (_settingsPage is not null)
         {
-            _settingsPage.ApplyDarkDimmedSurface(_isDarkDimmed);
+            _settingsPage.ApplyDarkDimmedSurface(_isDarkDimmed, forceThemeReeval: false);
             _settingsPage.RequestedTheme = ShellRootGrid.RequestedTheme;
             _settingsPage.BindOwnerWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
             _settingsPage.BindUpdateService(_updateService);
@@ -493,6 +565,10 @@ public sealed partial class MainWindow : Window
         // never show Back arrow next to the Pane toggle button (eliminates <- / hamburger collision).
         AppTitleBar.IsBackButtonVisible = false;
         _settingsPage?.SelectTab(tab);
+        if (scrollToUpdates)
+        {
+            _settingsPage?.ScrollToUpdates();
+        }
 
         _updatingNav = true;
         try
@@ -568,6 +644,12 @@ public sealed partial class MainWindow : Window
         {
             _lastLocalizedLanguage = activeLanguage;
             ApplyLocalizedShellChrome(loc);
+        }
+
+        if (TitleSearchBox.FocusState == FocusState.Unfocused &&
+            !string.Equals(TitleSearchBox.Text, _controller.SearchQuery, StringComparison.Ordinal))
+        {
+            TitleSearchBox.Text = _controller.SearchQuery;
         }
 
         // Restrained count policy: quiet right-aligned numbers on secondary views,
@@ -684,9 +766,12 @@ public sealed partial class MainWindow : Window
 
         if (syncing)
         {
-            SyncStatusText.Text = progress.TotalAccounts > 0
+            string syncingText = progress.TotalAccounts > 0
                 ? _controller.Loc.Format("Status_SyncingProgress", progress.CompletedAccounts, progress.TotalAccounts)
                 : _controller.Loc.Get("Status_Syncing");
+            SyncStatusText.Text = syncingText;
+            ToolTipService.SetToolTip(SyncStatusPanel, syncingText);
+            AutomationProperties.SetName(SyncStatusPanel, syncingText);
             return;
         }
 
@@ -712,6 +797,9 @@ public sealed partial class MainWindow : Window
                 : _controller.Loc.Get("Status_Synced");
             SyncStatusDot.Fill = FluentIconHelper.SemanticSuccess(isDark).Foreground;
         }
+
+        ToolTipService.SetToolTip(SyncStatusPanel, SyncStatusText.Text);
+        AutomationProperties.SetName(SyncStatusPanel, SyncStatusText.Text);
     }
 
     private void RebuildHierarchicalNavGroups(CabiStateSnapshot snap)
@@ -719,48 +807,96 @@ public sealed partial class MainWindow : Window
         _updatingNav = true;
         try
         {
-            AccountsGroupItem.MenuItems.Clear();
-            SourcesGroupItem.MenuItems.Clear();
-
             AccountsGroupItem.Visibility = snap.Accounts.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
             Dictionary<string, int> forgeCounts = snap.Accounts
                 .GroupBy(a => a.Forge, StringComparer.OrdinalIgnoreCase)
                 .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
 
-            foreach (CabiAccount acct in snap.Accounts)
+            List<string> desiredAccountTags = snap.Accounts.Select(static a => $"account:{a.Id}").ToList();
+            List<NavigationViewItem> existingAccountItems = AccountsGroupItem.MenuItems
+                .OfType<NavigationViewItem>()
+                .ToList();
+            bool accountsSameShape = existingAccountItems.Count == desiredAccountTags.Count &&
+                existingAccountItems.Select(static i => i.Tag as string).SequenceEqual(desiredAccountTags, StringComparer.Ordinal);
+
+            if (!accountsSameShape)
             {
+                AccountsGroupItem.MenuItems.Clear();
+            }
+
+            for (int i = 0; i < snap.Accounts.Count; i++)
+            {
+                CabiAccount acct = snap.Accounts[i];
                 string providerName = _controller.GetProviderDisplayName(acct.Forge);
                 ulong unread = _controller.GetAccountUnreadCount(acct.Id);
                 bool hasErr = _controller.AccountHasError(acct.Id);
                 string cleanHost = FluentIconHelper.SanitizeHostnameForDisplay(acct.Hostname, acct.Forge);
                 int sameForgeCount = forgeCounts.TryGetValue(acct.Forge, out int count) ? count : 1;
                 string compactLabel = FormatSidebarAccountLabel(acct, providerName, sameForgeCount);
+                string tooltipHandle = NotificationItemViewModel.FormatAccountHandle(acct);
+                string tooltip = $"{providerName} · {tooltipHandle} ({cleanHost})";
 
-                var item = new NavigationViewItem
+                NavigationViewItem item;
+                if (accountsSameShape)
                 {
-                    Content = BuildQuietCountContent(compactLabel, hasErr ? 0UL : unread),
-                    Tag = $"account:{acct.Id}",
-                    Icon = FluentIconHelper.CreateProviderIconElement(acct.Forge, string.Empty),
-                };
+                    item = existingAccountItems[i];
+                    if (item.Content is Grid existingGrid)
+                    {
+                        UpdateQuietCountContent(existingGrid, compactLabel, hasErr ? 0UL : unread);
+                    }
+                    else
+                    {
+                        item.Content = BuildQuietCountContent(compactLabel, hasErr ? 0UL : unread);
+                    }
+                }
+                else
+                {
+                    item = new NavigationViewItem
+                    {
+                        Content = BuildQuietCountContent(compactLabel, hasErr ? 0UL : unread),
+                        Tag = desiredAccountTags[i],
+                        Icon = FluentIconHelper.CreateProviderIconElement(acct.Forge, string.Empty),
+                    };
+                    AccountsGroupItem.MenuItems.Add(item);
+                }
 
-                if (hasErr)
+                if (hasErr && item.InfoBadge is null)
                 {
                     item.InfoBadge = new InfoBadge
                     {
-                        Margin = new Thickness(0, 0, 8, 0),
                         Style = (Style)Application.Current.Resources["CriticalIconInfoBadgeStyle"],
                         IconSource = new FontIconSource { Glyph = FluentIconHelper.GlyphStatusExclamation },
                     };
                 }
+                else if (!hasErr && item.InfoBadge is not null)
+                {
+                    item.InfoBadge = null;
+                }
 
-                string tooltipHandle = NotificationItemViewModel.FormatAccountHandle(acct);
-                ToolTipService.SetToolTip(item, $"{providerName} · {tooltipHandle} ({cleanHost})");
+                ToolTipService.SetToolTip(item, tooltip);
                 AutomationProperties.SetName(item, compactLabel);
-                AccountsGroupItem.MenuItems.Add(item);
             }
 
             List<CabiContainerSummary> topContainers = _controller.Containers.Take(6).ToList();
+            if (!string.IsNullOrWhiteSpace(_controller.ActiveAccountId) &&
+                !string.IsNullOrWhiteSpace(_controller.ActiveRepository))
+            {
+                bool activeIncluded = topContainers.Any(c =>
+                    string.Equals(c.AccountId, _controller.ActiveAccountId, StringComparison.Ordinal) &&
+                    string.Equals(c.FullName, _controller.ActiveRepository, StringComparison.Ordinal));
+                if (!activeIncluded)
+                {
+                    CabiContainerSummary? activeMatch = _controller.Containers.FirstOrDefault(c =>
+                        string.Equals(c.AccountId, _controller.ActiveAccountId, StringComparison.Ordinal) &&
+                        string.Equals(c.FullName, _controller.ActiveRepository, StringComparison.Ordinal));
+                    if (activeMatch is not null)
+                    {
+                        topContainers.Add(activeMatch);
+                    }
+                }
+            }
+
             SourcesGroupItem.Visibility = topContainers.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
             if (!_sourcesExpansionInitialized && snap.Accounts.Count > 0)
@@ -770,24 +906,56 @@ public sealed partial class MainWindow : Window
                 _sourcesExpansionInitialized = true;
             }
 
-            foreach (CabiContainerSummary container in topContainers)
+            List<string> desiredContainerTags = topContainers
+                .Select(static c => $"container:{c.AccountId}|{c.FullName}")
+                .ToList();
+            List<NavigationViewItem> existingContainerItems = SourcesGroupItem.MenuItems
+                .OfType<NavigationViewItem>()
+                .ToList();
+            bool containersSameShape = existingContainerItems.Count == desiredContainerTags.Count &&
+                existingContainerItems.Select(static i => i.Tag as string).SequenceEqual(desiredContainerTags, StringComparer.Ordinal);
+
+            if (!containersSameShape)
             {
+                SourcesGroupItem.MenuItems.Clear();
+            }
+
+            for (int i = 0; i < topContainers.Count; i++)
+            {
+                CabiContainerSummary container = topContainers[i];
                 string cleanName = FluentIconHelper.SanitizeContainerDisplayName(container.DisplayName);
                 if (string.IsNullOrWhiteSpace(cleanName))
                 {
                     cleanName = container.DisplayName;
                 }
+                string tooltip = FluentIconHelper.SanitizeContainerDisplayName(container.FullName);
 
-                var item = new NavigationViewItem
+                NavigationViewItem item;
+                if (containersSameShape)
                 {
-                    Content = BuildQuietCountContent(cleanName, container.UnreadCount),
-                    Tag = $"container:{container.AccountId}|{container.FullName}",
-                    Icon = new FontIcon { Glyph = FluentIconHelper.GlyphFolder },
-                };
+                    item = existingContainerItems[i];
+                    if (item.Content is Grid existingGrid)
+                    {
+                        UpdateQuietCountContent(existingGrid, cleanName, container.UnreadCount);
+                    }
+                    else
+                    {
+                        item.Content = BuildQuietCountContent(cleanName, container.UnreadCount);
+                    }
+                }
+                else
+                {
+                    item = new NavigationViewItem
+                    {
+                        Content = BuildQuietCountContent(cleanName, container.UnreadCount),
+                        Tag = desiredContainerTags[i],
+                        Icon = new FontIcon { Glyph = FluentIconHelper.GlyphFolder },
+                    };
+                    SourcesGroupItem.MenuItems.Add(item);
+                }
 
-                ToolTipService.SetToolTip(item, FluentIconHelper.SanitizeContainerDisplayName(container.FullName));
+                ToolTipService.SetToolTip(item, tooltip);
                 AutomationProperties.SetName(item, cleanName);
-                SourcesGroupItem.MenuItems.Add(item);
             }
 
             RestoreNavSelectionCore();
@@ -813,49 +981,50 @@ public sealed partial class MainWindow : Window
 
     private void RestoreNavSelectionCore()
     {
+        object target;
         if (ContentFrame.Content is SettingsPage)
         {
-            NavView.SelectedItem = NavView.SettingsItem;
-            return;
+            target = NavView.SettingsItem;
         }
-
-        if (!string.IsNullOrWhiteSpace(_controller.ActiveAccountId) &&
-            !string.IsNullOrWhiteSpace(_controller.ActiveRepository))
-        {
-            string expectedContainerTag = $"container:{_controller.ActiveAccountId}|{_controller.ActiveRepository}";
-            NavigationViewItem? containerMatch = SourcesGroupItem.MenuItems
+        else if (!string.IsNullOrWhiteSpace(_controller.ActiveAccountId) &&
+            !string.IsNullOrWhiteSpace(_controller.ActiveRepository) &&
+            SourcesGroupItem.MenuItems
                 .OfType<NavigationViewItem>()
-                .FirstOrDefault(i => string.Equals(i.Tag as string, expectedContainerTag, StringComparison.Ordinal));
-            if (containerMatch is not null)
-            {
-                NavView.SelectedItem = containerMatch;
-                return;
-            }
-        }
-
-        if (!string.IsNullOrWhiteSpace(_controller.ActiveAccountId))
+                .FirstOrDefault(i => string.Equals(
+                    i.Tag as string,
+                    $"container:{_controller.ActiveAccountId}|{_controller.ActiveRepository}",
+                    StringComparison.Ordinal)) is NavigationViewItem containerMatch)
         {
-            string expectedAccountTag = $"account:{_controller.ActiveAccountId}";
-            NavigationViewItem? accountMatch = AccountsGroupItem.MenuItems
+            target = containerMatch;
+        }
+        else if (!string.IsNullOrWhiteSpace(_controller.ActiveAccountId) &&
+            AccountsGroupItem.MenuItems
                 .OfType<NavigationViewItem>()
-                .FirstOrDefault(i => string.Equals(i.Tag as string, expectedAccountTag, StringComparison.Ordinal));
-            if (accountMatch is not null)
+                .FirstOrDefault(i => string.Equals(
+                    i.Tag as string,
+                    $"account:{_controller.ActiveAccountId}",
+                    StringComparison.Ordinal)) is NavigationViewItem accountMatch)
+        {
+            target = accountMatch;
+        }
+        else
+        {
+            target = _controller.ActiveCategory switch
             {
-                NavView.SelectedItem = accountMatch;
-                return;
-            }
+                "unread" => NavUnreadItem,
+                "reviews" => NavReviewsItem,
+                "mentions" => NavMentionsItem,
+                "alerts" => NavAlertsItem,
+                "tasks" => NavTasksItem,
+                "feeds" => NavFeedsItem,
+                _ => NavAllItem,
+            };
         }
 
-        NavView.SelectedItem = _controller.ActiveCategory switch
+        if (!ReferenceEquals(NavView.SelectedItem, target))
         {
-            "unread" => NavUnreadItem,
-            "reviews" => NavReviewsItem,
-            "mentions" => NavMentionsItem,
-            "alerts" => NavAlertsItem,
-            "tasks" => NavTasksItem,
-            "feeds" => NavFeedsItem,
-            _ => NavAllItem,
-        };
+            NavView.SelectedItem = target;
+        }
     }
 
     private static Grid BuildQuietCountContent(string label, ulong count)
@@ -875,21 +1044,30 @@ public sealed partial class MainWindow : Window
         Grid.SetColumn(labelBlock, 0);
         grid.Children.Add(labelBlock);
 
-        if (count > 0)
+        var countBlock = new TextBlock
         {
-            var countBlock = new TextBlock
-            {
-                Text = count > 999 ? "999+" : count.ToString(CultureInfo.InvariantCulture),
-                MinWidth = 16,
-                TextAlignment = TextAlignment.Center,
-                Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
-                VerticalAlignment = VerticalAlignment.Center,
-            };
-            Grid.SetColumn(countBlock, 1);
-            grid.Children.Add(countBlock);
-        }
+            MinWidth = 16,
+            TextAlignment = TextAlignment.Center,
+            Style = (Style)Application.Current.Resources["SecondaryCaptionTextBlockStyle"],
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        Grid.SetColumn(countBlock, 1);
+        grid.Children.Add(countBlock);
 
+        UpdateQuietCountContent(grid, label, count);
         return grid;
+    }
+
+    private static void UpdateQuietCountContent(Grid grid, string label, ulong count)
+    {
+        if (grid.Children.Count > 0 && grid.Children[0] is TextBlock labelBlock)
+        {
+            labelBlock.Text = label;
+        }
+        if (grid.Children.Count > 1 && grid.Children[1] is TextBlock countBlock)
+        {
+            SetQuietCount(countBlock, count);
+        }
     }
 
     private void OnSyncProgressUpdated(CabiSyncProgress progress)
@@ -914,6 +1092,12 @@ public sealed partial class MainWindow : Window
         ShellRootGrid.ActualThemeChanged -= ShellRootGrid_ActualThemeChanged;
         Activated -= MainWindow_Activated;
 
+        if (_trackedXamlRoot is not null)
+        {
+            _trackedXamlRoot.Changed -= XamlRoot_Changed;
+            _trackedXamlRoot = null;
+        }
+
         if (_inboxPage is not null)
         {
             _inboxPage.AddAccountRequested -= OnPageAddAccountRequested;
@@ -932,11 +1116,6 @@ public sealed partial class MainWindow : Window
     private void AppTitleBar_PaneToggleRequested(TitleBar sender, object args)
     {
         NavView.IsPaneOpen = !NavView.IsPaneOpen;
-    }
-
-    private void AppTitleBar_BackRequested(TitleBar sender, object args)
-    {
-        ShowInbox();
     }
 
     private void NavView_Loaded(object sender, RoutedEventArgs e)

@@ -500,4 +500,31 @@
   <data name="Settings_Accounts_ProviderCount_Few" xml:space="preserve"><value>{0} Anbietern</value></data>
   <data name="Settings_Accounts_ProviderCount_Many" xml:space="preserve"><value>{0} Anbietern</value></data>
   <data name="Settings_Accounts_ProviderCount_Other" xml:space="preserve"><value>{0} Anbietern</value></data>
+  <data name="Accessibility_Selected" xml:space="preserve"><value>Ausgewählt</value></data>
+  <data name="Action_ClearFilters" xml:space="preserve"><value>Suche &amp; Filter löschen</value></data>
+  <data name="AddAccount_Connecting" xml:space="preserve"><value>Anmeldedaten werden geprüft und Verbindung wird hergestellt…</value></data>
+  <data name="AddAccount_HostnameRequired" xml:space="preserve"><value>Geben Sie zum Verbinden einen Hostnamen oder eine Dienst-URL ein.</value></data>
+  <data name="AddAccount_UsernameRequired" xml:space="preserve"><value>Geben Sie zum Verbinden einen Benutzernamen oder eine E-Mail-Adresse ein.</value></data>
+  <data name="Category_GitForge" xml:space="preserve"><value>Git-Forges</value></data>
+  <data name="Category_CodeReview" xml:space="preserve"><value>Code-Review</value></data>
+  <data name="Category_IssueTracker" xml:space="preserve"><value>Issue-Tracker</value></data>
+  <data name="Category_Community" xml:space="preserve"><value>Entwickler-Communities</value></data>
+  <data name="Category_Observability" xml:space="preserve"><value>Monitoring &amp; Warnungen</value></data>
+  <data name="Category_PushRelay" xml:space="preserve"><value>Push-Relays</value></data>
+  <data name="Category_Feed" xml:space="preserve"><value>Feeds</value></data>
+  <data name="Confirm_ResetSettingsTitle" xml:space="preserve"><value>Einstellungen auf Standardwerte zurücksetzen?</value></data>
+  <data name="Confirm_ResetSettingsBody" xml:space="preserve"><value>Stellt Standardwerte wieder her; verbundene Konten, Sprache und Filter bleiben erhalten.</value></data>
+  <data name="Confirm_ResetConfigFileTitle" xml:space="preserve"><value>Konfigurationsdatei zurücksetzen?</value></data>
+  <data name="Confirm_ResetConfigFileBody" xml:space="preserve"><value>Schreibt config.json auf Werkseinstellungen zurück und behält eingerichtete Konten bei.</value></data>
+  <data name="Date_Today" xml:space="preserve"><value>Heute</value></data>
+  <data name="Date_Yesterday" xml:space="preserve"><value>Gestern</value></data>
+  <data name="Date_GroupYearFormat" xml:space="preserve"><value>d. MMM yyyy</value></data>
+  <data name="Empty_InboxZeroSubtitle" xml:space="preserve"><value>Sie haben derzeit keine ungelesenen Benachrichtigungen.</value></data>
+  <data name="Empty_NoMatchesTitle" xml:space="preserve"><value>Keine passenden Benachrichtigungen</value></data>
+  <data name="Empty_NoMatchesSubtitle" xml:space="preserve"><value>Keine Benachrichtigungen entsprechen Ihrer aktuellen Suche oder dem Ansichtsfilter.</value></data>
+  <data name="Empty_OfflineTitle" xml:space="preserve"><value>Sie sind offline</value></data>
+  <data name="Empty_OfflineSubtitle" xml:space="preserve"><value>In dieser Ansicht sind keine zwischengespeicherten Benachrichtigungen verfügbar. Stellen Sie die Verbindung wieder her und versuchen Sie es erneut.</value></data>
+  <data name="Settings_ImportGitify_Placeholder" xml:space="preserve"><value>C:\Pfad\zu\gitify-config.json</value></data>
+  <data name="Settings_ReadOnlyConfigTitle" xml:space="preserve"><value>Konfiguration ist schreibgeschützt</value></data>
+  <data name="Settings_ReadOnlyConfigMessage" xml:space="preserve"><value>Einstellungen können nicht geändert werden, solange config.json schreibgeschützt ist oder eine neuere Schemaversion verwendet. Verwenden Sie unter „Erweitert“ die Option „Neu laden“ oder „Konfigurationsdatei zurücksetzen“.</value></data>
 </root>

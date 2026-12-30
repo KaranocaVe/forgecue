@@ -59,22 +59,9 @@ public sealed class ReviewerViewModel
             : string.Empty;
     }
 
-    private static string FormatReviewerDisplayName(string rawUser, LocalizationService loc)
+    internal static string FormatReviewerDisplayName(string rawUser, LocalizationService loc)
     {
-        string clean = rawUser.Trim().TrimStart('@');
-        if (string.IsNullOrEmpty(clean)) return loc.Get("Fallback_User");
-        string[] parts = clean.Split(['.', '-', '_'], StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length >= 2)
-        {
-            return $"{Capitalize(parts[0])} {Capitalize(parts[1])}";
-        }
-        return Capitalize(clean);
-    }
-
-    private static string Capitalize(string s)
-    {
-        if (string.IsNullOrEmpty(s)) return s;
-        return char.ToUpperInvariant(s[0]) + s[1..];
+        return InboxPresentationFormatter.FormatReviewerDisplayName(rawUser, loc.Get("Fallback_User"));
     }
 }
 
@@ -101,11 +88,12 @@ public sealed class IssueFieldViewModel
         CabiIssueField f,
         bool isDark = false,
         bool isCompactScript = false,
-        LocalizationService? loc = null)
+        LocalizationService? loc = null,
+        double? labelColumnWidthOverride = null)
     {
         Name = LocalizeFieldName(f.Name, loc);
         Value = f.Value;
-        LabelColumnWidth = new GridLength(isCompactScript ? 116.0 : 168.0);
+        LabelColumnWidth = new GridLength(labelColumnWidthOverride ?? (isCompactScript ? 116.0 : 168.0));
         if (!string.IsNullOrWhiteSpace(f.FillColor))
         {
             DotBrush = ResolveDotBrush(f.FillColor, isDark);
@@ -537,9 +525,7 @@ public sealed class NotificationItemViewModel
 
     public static string FormatAccountHandle(CabiAccount account)
     {
-        return string.Equals(account.Forge, "feed", StringComparison.OrdinalIgnoreCase)
-            ? account.Login
-            : $"@{account.Login}";
+        return InboxPresentationFormatter.FormatAccountHandle(account.Forge, account.Login);
     }
 
     private static string FormatReason(string reason, LocalizationService loc)
@@ -610,15 +596,19 @@ public sealed class NotificationItemViewModel
         };
     }
 
-    private static string FormatUrgency(string urgency, LocalizationService loc)
+    internal static string FormatUrgency(string urgency, LocalizationService loc)
     {
-        return urgency.ToLowerInvariant() switch
-        {
-            "urgent" => loc.Get("Urgency_Urgent"),
-            "high" => loc.Get("Urgency_High"),
-            "low" => loc.Get("Urgency_Low"),
-            _ => loc.Get("Urgency_Normal"),
-        };
+        return InboxPresentationFormatter.FormatUrgency(urgency, loc.Get);
+    }
+
+    internal static string FormatSourceCategory(string? category, string fallback, LocalizationService loc)
+    {
+        return InboxPresentationFormatter.FormatSourceCategory(category, fallback, loc.Get);
+    }
+
+    internal static string FormatGroupDateTitle(string rawDate, LocalizationService loc)
+    {
+        return InboxPresentationFormatter.FormatGroupDateTitle(rawDate, loc.Get, loc.Culture);
     }
 
     private static (string Compact, string WithAgo) FormatRelativeTimes(long epochMs, LocalizationService loc)
@@ -668,25 +658,13 @@ public sealed class NotificationItemViewModel
         return $"{formatted} · {relativeWithAgo}";
     }
 
-    private static string FormatLocalizedDate(
+    internal static string FormatLocalizedDate(
         DateTime localTime,
         string pattern,
         string fallbackStandardFormat,
         CultureInfo culture)
     {
-        if (!string.IsNullOrWhiteSpace(pattern) && !pattern.StartsWith("Date_", StringComparison.Ordinal))
-        {
-            try
-            {
-                return localTime.ToString(pattern, culture);
-            }
-            catch (FormatException)
-            {
-                // Fall through to standard localized format.
-            }
-        }
-
-        return localTime.ToString(fallbackStandardFormat, culture);
+        return InboxPresentationFormatter.FormatLocalizedDate(localTime, pattern, fallbackStandardFormat, culture);
     }
 }
 
@@ -704,7 +682,9 @@ public sealed class NotificationGroupViewModel : ObservableCollection<Notificati
     public string? AccountId { get; }
     public string? Forge { get; }
     public ulong UnreadCount { get; }
-    public string UnreadCountText => UnreadCount > 0 ? UnreadCount.ToString(CultureInfo.InvariantCulture) : Count.ToString(CultureInfo.InvariantCulture);
+    public string UnreadCountText => InboxPresentationFormatter.FormatGroupUnreadCountText(UnreadCount);
+    public Visibility UnreadCountVisibility => UnreadCount > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public SolidColorBrush HeaderBackgroundBrush { get; }
     public bool CanBulkAct =>
         string.Equals(GroupBy, "REPOSITORY", StringComparison.OrdinalIgnoreCase)
         && !string.IsNullOrWhiteSpace(AccountId);
@@ -719,7 +699,9 @@ public sealed class NotificationGroupViewModel : ObservableCollection<Notificati
         IReadOnlyDictionary<string, CabiProviderDescriptor> providersById,
         LocalizationService loc,
         bool isDark = false,
-        bool wrapNotificationTitle = false)
+        bool wrapNotificationTitle = false,
+        bool isDarkDimmed = false,
+        bool stickyHeadersEnabled = true)
         : base(group.Notifications.Select(n =>
             new NotificationItemViewModel(
                 n,
@@ -735,15 +717,21 @@ public sealed class NotificationGroupViewModel : ObservableCollection<Notificati
         Key = group.Key;
         GroupBy = group.GroupBy;
         RawGroupTitle = group.Title;
-        Title = FluentIconHelper.SanitizeContainerDisplayName(group.Title);
-        if (string.IsNullOrWhiteSpace(Title))
-        {
-            Title = group.Title;
-        }
+        Title = InboxPresentationFormatter.ResolveGroupTitle(
+            group,
+            accountsById,
+            providersById,
+            loc.Get,
+            loc.Culture,
+            FluentIconHelper.SanitizeContainerDisplayName);
         Subtitle = group.Subtitle ?? string.Empty;
         AccountId = group.AccountId;
         Forge = group.Forge;
         UnreadCount = group.UnreadCount;
+        HeaderBackgroundBrush = FluentIconHelper.ResolveStickyGroupHeaderBrush(
+            stickyHeadersEnabled,
+            isDark,
+            isDarkDimmed);
 
         MarkGroupReadTooltip = loc.Get("Action_MarkGroupRead");
         MarkGroupDoneTooltip = loc.Get("Action_MarkGroupDone");
