@@ -90,7 +90,7 @@ public sealed class ToastNotificationService : IDisposable
             return;
         }
 
-        bool shouldPlaySound = playSound;
+        bool shouldPlaySound = playSound && volume > 0;
 
         try
         {
@@ -206,7 +206,7 @@ public sealed class ToastNotificationService : IDisposable
                 .AddText(_loc.Get("Toast_TestTitle"))
                 .AddText(_loc.Get("Toast_TestBody"));
 
-            if (!playSound)
+            if (!playSound || volume <= 0)
             {
                 builder.MuteAudio();
             }
@@ -273,19 +273,12 @@ public sealed class ToastNotificationService : IDisposable
             CabiDeliveryPlan plan;
             lock (_batchLock)
             {
-                IReadOnlyList<string> removedKeys = hasRemainingUnread
-                    ? compositeKeys
-                    : compositeKeys
-                        .Concat(_activeBatchKeys)
-                        .Where(static k => !string.IsNullOrWhiteSpace(k))
-                        .Distinct(StringComparer.Ordinal)
-                        .ToList();
-
                 plan = ForgeCueClient.PlanNotificationDelivery(new PlanNotificationDeliveryRequest
                 {
                     NewItems = [],
                     ActiveBatchKeys = _activeBatchKeys,
-                    RemovedKeys = removedKeys,
+                    RemovedKeys = compositeKeys,
+                    HasRemainingUnread = hasRemainingUnread,
                 });
                 _activeBatchKeys = plan.NextActiveBatchKeys;
             }

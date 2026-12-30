@@ -582,7 +582,7 @@ public sealed partial class AddAccountDialog : ContentDialog
             ex =>
             {
                 args.Cancel = true;
-                SetDialogInfoBar(true, InfoBarSeverity.Error, ex.Message);
+                SetDialogInfoBar(true, InfoBarSeverity.Error, _controller.LocalizeException(ex));
             },
             onFinally: () =>
             {
@@ -710,7 +710,7 @@ public sealed partial class AddAccountDialog : ContentDialog
 
         AsyncHelper.SafeFireAndForget(
             () => RunDeviceFlowAsync(host, clientId),
-            ex => SetDialogInfoBar(true, InfoBarSeverity.Error, ex.Message));
+            ex => SetDialogInfoBar(true, InfoBarSeverity.Error, _controller.LocalizeException(ex)));
     }
 
     private async Task RunDeviceFlowAsync(string host, string clientId)
@@ -849,7 +849,7 @@ public sealed partial class AddAccountDialog : ContentDialog
     {
         AsyncHelper.SafeFireAndForget(
             DiscoverGhCliCoreAsync,
-            ex => SetDialogInfoBar(true, InfoBarSeverity.Error, ex.Message));
+            ex => SetDialogInfoBar(true, InfoBarSeverity.Error, _controller.LocalizeException(ex)));
     }
 
     private async Task DiscoverGhCliCoreAsync()

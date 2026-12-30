@@ -3,7 +3,6 @@ using ForgeCue.App.ViewModels;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 
 namespace ForgeCue.App.Views;
 
@@ -55,28 +54,11 @@ public sealed partial class InboxPage
 
     private static void SetTaggedChildVisible(DependencyObject? parent, string tag, bool visible)
     {
-        FrameworkElement? child = FindChildByTag(parent, tag);
+        FrameworkElement? child = parent.FindDescendantByTag(tag);
         if (child is not null)
         {
             child.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         }
-    }
-
-    private static FrameworkElement? FindChildByTag(DependencyObject? parent, string tag)
-    {
-        if (parent is null) return null;
-        int count = VisualTreeHelper.GetChildrenCount(parent);
-        for (int i = 0; i < count; i++)
-        {
-            DependencyObject child = VisualTreeHelper.GetChild(parent, i);
-            if (child is FrameworkElement fe && string.Equals(fe.Tag as string, tag, StringComparison.Ordinal))
-            {
-                return fe;
-            }
-            FrameworkElement? nested = FindChildByTag(child, tag);
-            if (nested is not null) return nested;
-        }
-        return null;
     }
 
     /* ---- SwipeControl Capability Guard ---- */
@@ -208,31 +190,25 @@ public sealed partial class InboxPage
 
     private void NotificationListView_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
-        if (_controller is null) return;
+        if (_controller is not AppStateController controller) return;
         NotificationItemViewModel? tappedItem = FindTappedNotificationItem(e.OriginalSource as DependencyObject, NotificationListView);
         if (tappedItem is not null)
         {
-            RunControllerAction(() => _controller.OpenNotificationAsync(tappedItem));
+            RunControllerAction(() => controller.OpenNotificationAsync(tappedItem));
         }
     }
 
     private static NotificationItemViewModel? FindTappedNotificationItem(DependencyObject? source, DependencyObject stopAt)
     {
-        DependencyObject? cur = source;
-        while (cur is not null && !ReferenceEquals(cur, stopAt))
+        if (source.HasAncestor<Button>(stopAt) || source.HasAncestor<ListViewHeaderItem>(stopAt))
         {
-            if (cur is Button or ListViewHeaderItem)
-            {
-                return null;
-            }
-            if (cur is ListViewItem lvi)
-            {
-                return lvi.Content as NotificationItemViewModel
-                    ?? lvi.DataContext as NotificationItemViewModel;
-            }
-            cur = VisualTreeHelper.GetParent(cur);
+            return null;
         }
-        return null;
+
+        ListViewItem? lvi = source.FindAncestor<ListViewItem>(stopAt);
+        return lvi is null
+            ? null
+            : lvi.Content as NotificationItemViewModel ?? lvi.DataContext as NotificationItemViewModel;
     }
 
     private void NarrowBackButton_Click(object sender, RoutedEventArgs e)
@@ -259,71 +235,85 @@ public sealed partial class InboxPage
     {
         AsyncHelper.SafeFireAndForget(
             action,
-            ex => _controller?.ReportError(ex.Message));
+            ex => _controller?.ReportException(ex));
     }
 
     private Task<bool> MarkItemDoneWithConfirmAsync(NotificationItemViewModel item)
     {
-        if (_controller is null)
+        if (_controller is not AppStateController controller)
         {
             return Task.FromResult(false);
         }
 
-        return _controller.MarkAsDoneAsync(
+        return controller.MarkAsDoneAsync(
             item,
             () => DialogService.ConfirmDestructiveDoneAsync(
-                _controller.Loc,
+                controller.Loc,
                 XamlRoot,
                 ActualTheme,
-                _controller.IsDarkTheme,
-                _controller.IsDarkDimmed));
+                controller.IsDarkTheme,
+                controller.IsDarkDimmed));
     }
 
     private void RefreshButton_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null)
+        if (_controller is AppStateController controller)
         {
-            RunControllerAction(() => _controller.RefreshAsync(force: true));
+            RunControllerAction(() => controller.RefreshAsync(force: true));
         }
     }
 
     private void MarkAllRead_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null)
+        if (_controller is AppStateController controller)
         {
-            RunControllerAction(() => _controller.MarkAllAsync(asDone: false));
+            RunControllerAction(() => controller.MarkAllAsync(asDone: false));
         }
     }
 
     private void MarkAllDone_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && _controller.HasAnyNonDestructiveDoneAccount)
+        if (_controller is not AppStateController controller || !controller.HasAnyNonDestructiveDoneAccount)
         {
-            RunControllerAction(() => _controller.MarkAllAsync(asDone: true));
+            return;
         }
+
+        RunControllerAction(async () =>
+        {
+            bool confirmed = await DialogService.ConfirmMarkAllDoneAsync(
+                controller.Loc,
+                XamlRoot,
+                ActualTheme,
+                controller.IsDarkTheme,
+                controller.IsDarkDimmed);
+            if (confirmed && _controller is AppStateController activeController)
+            {
+                await activeController.MarkAllAsync(asDone: true);
+            }
+        });
     }
 
     private void GroupMarkRead_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && sender is FrameworkElement { Tag: NotificationGroupViewModel group })
+        if (_controller is AppStateController controller && sender is FrameworkElement { Tag: NotificationGroupViewModel group })
         {
-            RunControllerAction(() => _controller.MarkGroupAsync(group, asDone: false));
+            RunControllerAction(() => controller.MarkGroupAsync(group, asDone: false));
         }
     }
 
     private void GroupMarkDone_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && sender is FrameworkElement { Tag: NotificationGroupViewModel group })
+        if (_controller is AppStateController controller && sender is FrameworkElement { Tag: NotificationGroupViewModel group })
         {
-            RunControllerAction(() => _controller.MarkGroupAsync(group, asDone: true));
+            RunControllerAction(() => controller.MarkGroupAsync(group, asDone: true));
         }
     }
 
     private void RowQuickMarkRead_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && sender is FrameworkElement { Tag: NotificationItemViewModel item })
+        if (_controller is AppStateController controller && sender is FrameworkElement { Tag: NotificationItemViewModel item })
         {
-            RunControllerAction(() => _controller.MarkAsReadAsync(item));
+            RunControllerAction(() => controller.MarkAsReadAsync(item));
         }
     }
 
@@ -337,17 +327,17 @@ public sealed partial class InboxPage
 
     private void RowQuickOpen_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && sender is FrameworkElement { Tag: NotificationItemViewModel item })
+        if (_controller is AppStateController controller && sender is FrameworkElement { Tag: NotificationItemViewModel item })
         {
-            RunControllerAction(() => _controller.OpenNotificationAsync(item));
+            RunControllerAction(() => controller.OpenNotificationAsync(item));
         }
     }
 
     private void SwipeMarkRead_Invoked(SwipeItem sender, SwipeItemInvokedEventArgs args)
     {
-        if (_controller is not null && args.SwipeControl.DataContext is NotificationItemViewModel item && item.Unread)
+        if (_controller is AppStateController controller && args.SwipeControl.DataContext is NotificationItemViewModel item && item.Unread)
         {
-            RunControllerAction(() => _controller.MarkAsReadAsync(item));
+            RunControllerAction(() => controller.MarkAsReadAsync(item));
         }
     }
 
@@ -361,25 +351,25 @@ public sealed partial class InboxPage
 
     private void ContextOpen_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && sender is FrameworkElement { DataContext: NotificationItemViewModel item })
+        if (_controller is AppStateController controller && sender is FrameworkElement { DataContext: NotificationItemViewModel item })
         {
-            RunControllerAction(() => _controller.OpenNotificationAsync(item));
+            RunControllerAction(() => controller.OpenNotificationAsync(item));
         }
     }
 
     private void ContextCopyLink_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && sender is FrameworkElement { DataContext: NotificationItemViewModel item })
+        if (_controller is AppStateController controller && sender is FrameworkElement { DataContext: NotificationItemViewModel item })
         {
-            RunControllerAction(() => _controller.CopyNotificationLinkAsync(item));
+            RunControllerAction(() => controller.CopyNotificationLinkAsync(item));
         }
     }
 
     private void ContextMarkRead_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && sender is FrameworkElement { DataContext: NotificationItemViewModel item } && item.Unread)
+        if (_controller is AppStateController controller && sender is FrameworkElement { DataContext: NotificationItemViewModel item } && item.Unread)
         {
-            RunControllerAction(() => _controller.MarkAsReadAsync(item));
+            RunControllerAction(() => controller.MarkAsReadAsync(item));
         }
     }
 
@@ -393,33 +383,33 @@ public sealed partial class InboxPage
 
     private void ContextResolve_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && sender is FrameworkElement { DataContext: NotificationItemViewModel item })
+        if (_controller is AppStateController controller && sender is FrameworkElement { DataContext: NotificationItemViewModel item })
         {
-            RunControllerAction(() => _controller.ResolveNotificationAsync(item));
+            RunControllerAction(() => controller.ResolveNotificationAsync(item));
         }
     }
 
     private void ContextUnsubscribe_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && sender is FrameworkElement { DataContext: NotificationItemViewModel item })
+        if (_controller is AppStateController controller && sender is FrameworkElement { DataContext: NotificationItemViewModel item })
         {
-            RunControllerAction(() => _controller.UnsubscribeAsync(item));
+            RunControllerAction(() => controller.UnsubscribeAsync(item));
         }
     }
 
     private void DetailOpen_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && _selectedItem is NotificationItemViewModel item)
+        if (_controller is AppStateController controller && _selectedItem is NotificationItemViewModel item)
         {
-            RunControllerAction(() => _controller.OpenNotificationAsync(item));
+            RunControllerAction(() => controller.OpenNotificationAsync(item));
         }
     }
 
     private void DetailMarkRead_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && _selectedItem is NotificationItemViewModel item)
+        if (_controller is AppStateController controller && _selectedItem is NotificationItemViewModel item)
         {
-            RunControllerAction(() => _controller.MarkAsReadAsync(item));
+            RunControllerAction(() => controller.MarkAsReadAsync(item));
         }
     }
 
@@ -433,17 +423,17 @@ public sealed partial class InboxPage
 
     private void DetailResolve_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && _selectedItem is NotificationItemViewModel item)
+        if (_controller is AppStateController controller && _selectedItem is NotificationItemViewModel item)
         {
-            RunControllerAction(() => _controller.ResolveNotificationAsync(item));
+            RunControllerAction(() => controller.ResolveNotificationAsync(item));
         }
     }
 
     private void DetailUnsubscribe_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is not null && _selectedItem is NotificationItemViewModel item)
+        if (_controller is AppStateController controller && _selectedItem is NotificationItemViewModel item)
         {
-            RunControllerAction(() => _controller.UnsubscribeAsync(item));
+            RunControllerAction(() => controller.UnsubscribeAsync(item));
         }
     }
 
@@ -492,9 +482,9 @@ public sealed partial class InboxPage
         {
             OpenSettingsRequested?.Invoke();
         }
-        else if (_controller is not null)
+        else if (_controller is AppStateController controller)
         {
-            RunControllerAction(() => _controller.RefreshAsync(force: true));
+            RunControllerAction(() => controller.RefreshAsync(force: true));
         }
     }
 
@@ -524,9 +514,9 @@ public sealed partial class InboxPage
                 _controller?.ClearSearchAndFilters();
                 break;
             case "retry":
-                if (_controller is not null)
+                if (_controller is AppStateController controller)
                 {
-                    RunControllerAction(() => _controller.RefreshAsync(force: true));
+                    RunControllerAction(() => controller.RefreshAsync(force: true));
                 }
                 break;
         }

@@ -12,7 +12,7 @@ namespace ForgeCue.App.Services;
 /// <c>Strings/&lt;bcp47&gt;/Resources.resw</c>) with per-language <see cref="ResourceContext"/>
 /// switching, Rust Core canonical language resolution, and deterministic override support.
 /// </summary>
-public sealed class LocalizationService
+public sealed class LocalizationService : ITextLocalizer
 {
     private const string DefaultLanguageCode = "en";
     private const string DefaultWindowsTag = "en-US";

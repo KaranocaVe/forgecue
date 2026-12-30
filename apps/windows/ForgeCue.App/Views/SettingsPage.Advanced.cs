@@ -11,18 +11,18 @@ public sealed partial class SettingsPage
 {
     private void ReloadConfig_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is null) return;
-        try
-        {
-            _controller.Client.ReloadConfig();
-            _controller.ReloadFromEngine();
-            PopulateAll(forceRebuild: true);
-            ShowInfo(InfoBarSeverity.Success, _controller.Loc.Get("Settings_Msg_ConfigReloaded"));
-        }
-        catch (Exception ex)
-        {
-            ShowInfo(InfoBarSeverity.Error, ex.Message);
-        }
+        if (_controller is not AppStateController controller) return;
+        ReloadConfigButton.IsEnabled = false;
+        AsyncHelper.SafeFireAndForget(
+            async () =>
+            {
+                await controller.Client.ReloadConfigAsync();
+                controller.ReloadFromEngine();
+                PopulateAll(forceRebuild: true);
+                ShowInfo(InfoBarSeverity.Success, controller.Loc.Get("Settings_Msg_ConfigReloaded"));
+            },
+            ex => ShowInfo(InfoBarSeverity.Error, _controller?.LocalizeException(ex) ?? ex.Message),
+            onFinally: () => ReloadConfigButton.IsEnabled = true);
     }
 
     private void RunConfigCheck_Click(object sender, RoutedEventArgs e)
@@ -45,7 +45,7 @@ public sealed partial class SettingsPage
         }
         catch (Exception ex)
         {
-            ShowInfo(InfoBarSeverity.Error, ex.Message);
+            ShowInfo(InfoBarSeverity.Error, _controller.LocalizeException(ex));
         }
     }
 
@@ -78,29 +78,29 @@ public sealed partial class SettingsPage
             {
                 GitifyImportPathBox.Text = file.Path;
             }
-        }, ex => ShowInfo(InfoBarSeverity.Error, ex.Message));
+        }, ex => ShowInfo(InfoBarSeverity.Error, _controller?.LocalizeException(ex) ?? ex.Message));
     }
 
     private void ImportGitify_Click(object sender, RoutedEventArgs e)
     {
-        if (_controller is null) return;
+        if (_controller is not AppStateController controller) return;
         string path = GitifyImportPathBox.Text.Trim();
         if (string.IsNullOrEmpty(path)) return;
 
-        try
-        {
-            List<string> warnings = _controller.Client.ImportGitifyConfig(path);
-            _controller.ReloadFromEngine();
-            PopulateAll(forceRebuild: true);
-            string summary = warnings.Count == 0
-                ? _controller.Loc.Get("Settings_Msg_GitifyImported")
-                : _controller.Loc.Format("Settings_Msg_GitifyImportedNotes", string.Join("; ", warnings));
-            ShowInfo(InfoBarSeverity.Success, summary);
-        }
-        catch (Exception ex)
-        {
-            ShowInfo(InfoBarSeverity.Error, ex.Message);
-        }
+        ImportGitifyButton.IsEnabled = false;
+        AsyncHelper.SafeFireAndForget(
+            async () =>
+            {
+                List<string> warnings = await controller.Client.ImportGitifyConfigAsync(path);
+                controller.ReloadFromEngine();
+                PopulateAll(forceRebuild: true);
+                string summary = warnings.Count == 0
+                    ? controller.Loc.Get("Settings_Msg_GitifyImported")
+                    : controller.Loc.Format("Settings_Msg_GitifyImportedNotes", string.Join("; ", warnings));
+                ShowInfo(InfoBarSeverity.Success, summary);
+            },
+            ex => ShowInfo(InfoBarSeverity.Error, _controller?.LocalizeException(ex) ?? ex.Message),
+            onFinally: UpdateGitifyImportButtonState);
     }
 
     private void ResetSettings_Click(object sender, RoutedEventArgs e)
@@ -127,14 +127,14 @@ public sealed partial class SettingsPage
                 isDestructive: true);
 
             ContentDialogResult? res = await DialogService.TryShowContentDialogAsync(dialog);
-            if (res == ContentDialogResult.Primary)
+            if (res == ContentDialogResult.Primary && _controller is AppStateController controller)
             {
-                _controller.Client.ResetSettings();
-                _controller.ReloadFromEngine();
+                await controller.Client.ResetSettingsAsync();
+                controller.ReloadFromEngine();
                 PopulateAll(forceRebuild: true);
-                ShowInfo(InfoBarSeverity.Success, _controller.Loc.Get("Settings_Msg_SettingsReset"));
+                ShowInfo(InfoBarSeverity.Success, controller.Loc.Get("Settings_Msg_SettingsReset"));
             }
-        }, ex => ShowInfo(InfoBarSeverity.Error, ex.Message));
+        }, ex => ShowInfo(InfoBarSeverity.Error, _controller?.LocalizeException(ex) ?? ex.Message));
     }
 
     private void ResetConfigFile_Click(object sender, RoutedEventArgs e)
@@ -161,14 +161,14 @@ public sealed partial class SettingsPage
                 isDestructive: true);
 
             ContentDialogResult? res = await DialogService.TryShowContentDialogAsync(dialog);
-            if (res == ContentDialogResult.Primary)
+            if (res == ContentDialogResult.Primary && _controller is AppStateController controller)
             {
-                _controller.Client.ResetConfigFile();
-                _controller.ReloadFromEngine();
+                await controller.Client.ResetConfigFileAsync();
+                controller.ReloadFromEngine();
                 PopulateAll(forceRebuild: true);
-                ShowInfo(InfoBarSeverity.Success, _controller.Loc.Get("Settings_Msg_ConfigReset"));
+                ShowInfo(InfoBarSeverity.Success, controller.Loc.Get("Settings_Msg_ConfigReset"));
             }
-        }, ex => ShowInfo(InfoBarSeverity.Error, ex.Message));
+        }, ex => ShowInfo(InfoBarSeverity.Error, _controller?.LocalizeException(ex) ?? ex.Message));
     }
 
     private void FullReset_Click(object sender, RoutedEventArgs e)
@@ -195,13 +195,13 @@ public sealed partial class SettingsPage
                 isDestructive: true);
 
             ContentDialogResult? res = await DialogService.TryShowContentDialogAsync(dialog);
-            if (res == ContentDialogResult.Primary)
+            if (res == ContentDialogResult.Primary && _controller is AppStateController controller)
             {
-                await _controller.Client.FullResetAsync();
-                _controller.ReloadFromEngine();
+                await controller.Client.FullResetAsync();
+                controller.ReloadFromEngine();
                 PopulateAll(forceRebuild: true);
-                ShowInfo(InfoBarSeverity.Informational, _controller.Loc.Get("Settings_Msg_FullResetDone"));
+                ShowInfo(InfoBarSeverity.Informational, controller.Loc.Get("Settings_Msg_FullResetDone"));
             }
-        }, ex => ShowInfo(InfoBarSeverity.Error, ex.Message));
+        }, ex => ShowInfo(InfoBarSeverity.Error, _controller?.LocalizeException(ex) ?? ex.Message));
     }
 }

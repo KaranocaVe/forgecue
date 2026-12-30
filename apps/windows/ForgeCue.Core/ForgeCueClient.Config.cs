@@ -100,6 +100,22 @@ public sealed partial class ForgeCueClient
             ?? new ForgeCueConfigDocument();
     }
 
+    public Task<string> ReloadConfigJsonAsync()
+    {
+        unsafe
+        {
+            return InvokeRawJsonAsync(
+                static (engine, cb, ud) => NativeMethods.forgecue_engine_reload_config_async(engine, cb, ud));
+        }
+    }
+
+    public async Task<ForgeCueConfigDocument> ReloadConfigAsync()
+    {
+        string raw = await ReloadConfigJsonAsync().ConfigureAwait(false);
+        return JsonSerializer.Deserialize<ForgeCueConfigDocument>(raw, ForgeCueJson.ReadOptions)
+            ?? new ForgeCueConfigDocument();
+    }
+
     public string GetConfigPath()
     {
         return WithEngineReadLock(static engine =>
@@ -149,16 +165,58 @@ public sealed partial class ForgeCueClient
                 NativeMethods.forgecue_engine_import_gitify_config(engine, path)));
     }
 
+    public Task<List<string>> ImportGitifyConfigAsync(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        unsafe
+        {
+            return InvokeJsonAsync<List<string>>(
+                (engine, cb, ud) => NativeMethods.forgecue_engine_import_gitify_config_async(engine, path, cb, ud));
+        }
+    }
+
     public void ResetSettings()
     {
         WithEngineReadLock(static engine =>
             ConsumeRawJsonResult(NativeMethods.forgecue_engine_reset_settings(engine)));
     }
 
+    public Task<string> ResetSettingsJsonAsync()
+    {
+        unsafe
+        {
+            return InvokeRawJsonAsync(
+                static (engine, cb, ud) => NativeMethods.forgecue_engine_reset_settings_async(engine, cb, ud));
+        }
+    }
+
+    public async Task<ForgeCueConfigDocument> ResetSettingsAsync()
+    {
+        string raw = await ResetSettingsJsonAsync().ConfigureAwait(false);
+        return JsonSerializer.Deserialize<ForgeCueConfigDocument>(raw, ForgeCueJson.ReadOptions)
+            ?? new ForgeCueConfigDocument();
+    }
+
     public void ResetConfigFile()
     {
         WithEngineReadLock(static engine =>
             ConsumeRawJsonResult(NativeMethods.forgecue_engine_reset_config_file(engine)));
+    }
+
+    public Task<string> ResetConfigFileJsonAsync()
+    {
+        unsafe
+        {
+            return InvokeRawJsonAsync(
+                static (engine, cb, ud) => NativeMethods.forgecue_engine_reset_config_file_async(engine, cb, ud));
+        }
+    }
+
+    public async Task<ForgeCueConfigDocument> ResetConfigFileAsync()
+    {
+        string raw = await ResetConfigFileJsonAsync().ConfigureAwait(false);
+        return JsonSerializer.Deserialize<ForgeCueConfigDocument>(raw, ForgeCueJson.ReadOptions)
+            ?? new ForgeCueConfigDocument();
     }
 
     public Task FullResetAsync()

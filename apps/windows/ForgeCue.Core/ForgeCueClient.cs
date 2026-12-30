@@ -19,7 +19,7 @@ public sealed partial class ForgeCueClient : IAsyncDisposable, IDisposable
     private int _lockRefReleased;
 
     /// <summary>
-    /// Returns the static contract version exported by <c>forgecue_cabi</c> (e.g. <c>"0.7.0"</c>).
+    /// Returns the static contract version exported by <c>forgecue_cabi</c> (e.g. <c>"0.8.0"</c>).
     /// </summary>
     public static string ContractVersion
     {
@@ -93,6 +93,98 @@ public sealed partial class ForgeCueClient : IAsyncDisposable, IDisposable
             : JsonSerializer.Serialize(request, ForgeCueJson.WriteOptions);
         return ConsumeJsonResult<CabiDeliveryPlan>(
             NativeMethods.forgecue_plan_notification_delivery(json));
+    }
+
+    /// <summary>
+    /// Parses a quote-aware whitespace- and/or comma-separated list of search filter tokens into
+    /// deduplicated canonical strings preserving first-seen order.
+    /// </summary>
+    public static List<string> ParseFilterTokenList(string input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        return ConsumeJsonResult<List<string>>(
+            NativeMethods.forgecue_parse_filter_token_list(input));
+    }
+
+    /// <summary>
+    /// Classifies elapsed time between <paramref name="updatedAtEpochMs"/> and
+    /// <paramref name="nowEpochMs"/> into a locale-independent <see cref="CabiRelativeTime"/> bucket.
+    /// Pass <see langword="null"/> for <paramref name="useCalendarAfterDays"/> for no calendar cutoff.
+    /// </summary>
+    public static CabiRelativeTime ClassifyRelativeTime(
+        long updatedAtEpochMs,
+        long nowEpochMs,
+        long? useCalendarAfterDays = null)
+    {
+        long cutoff = useCalendarAfterDays is >= 0 ? useCalendarAfterDays.Value : -1L;
+        return ConsumeJsonResult<CabiRelativeTime>(
+            NativeMethods.forgecue_classify_relative_time(updatedAtEpochMs, nowEpochMs, cutoff));
+    }
+
+    /// <summary>
+    /// Classifies a <c>YYYY-MM-DD</c> date group header against the caller's local
+    /// <c>YYYY-MM-DD</c> today string, returning <see langword="null"/> if either date is invalid.
+    /// </summary>
+    public static CabiDateGroup? ClassifyDateGroup(string isoDate, string localTodayIso)
+    {
+        ArgumentNullException.ThrowIfNull(isoDate);
+        ArgumentNullException.ThrowIfNull(localTodayIso);
+        return ConsumeNullableJsonResult<CabiDateGroup>(
+            NativeMethods.forgecue_classify_date_group(isoDate, localTodayIso));
+    }
+
+    /// <summary>
+    /// Classifies a heterogeneous batch of notification eligibilities for batch
+    /// "Mark as Done / Dismiss / Delete" presentation and confirmation gating.
+    /// </summary>
+    public static CabiBatchDoneSummary ClassifyBatchDone(IReadOnlyList<CabiBatchDoneItem>? items)
+    {
+        string? json = items is null || items.Count == 0
+            ? null
+            : JsonSerializer.Serialize(items, ForgeCueJson.WriteOptions);
+        return ConsumeJsonResult<CabiBatchDoneSummary>(
+            NativeMethods.forgecue_classify_batch_done(json));
+    }
+
+    /// <summary>
+    /// Returns <see langword="true"/> when <paramref name="label"/> represents a network host literal
+    /// (<c>localhost</c>, IPv4, IPv6, bracketed IPv6, or any with <c>:port</c>).
+    /// </summary>
+    public static bool IsNetworkHostLabel(string? label)
+    {
+        return NativeMethods.forgecue_is_network_host_label(label) != 0;
+    }
+
+    /// <summary>
+    /// Computes a deterministic avatar palette index in <c>[0, paletteLen)</c> via canonical 64-bit DJB2 hashing.
+    /// </summary>
+    public static uint AvatarPaletteIndex(string? seed, uint paletteLen)
+    {
+        return NativeMethods.forgecue_avatar_palette_index(seed, paletteLen);
+    }
+
+    /// <summary>
+    /// Adjusts a 6-character RGB hex label color minimally for &gt;= 4.5:1 WCAG AA contrast
+    /// against dark (<c>#1e1e1e</c>) or light (<c>#ffffff</c>) surfaces, returning <see langword="null"/> on invalid hex.
+    /// </summary>
+    public static CabiRgb? WcagAdjustedLabelRgb(string hex, bool isDark)
+    {
+        ArgumentNullException.ThrowIfNull(hex);
+        return ConsumeNullableJsonResult<CabiRgb>(
+            NativeMethods.forgecue_wcag_adjusted_label_rgb(hex, isDark ? 1 : 0));
+    }
+
+    /// <summary>
+    /// Maps a domain presentation value to its canonical semantic tone string
+    /// (<c>"neutral"</c>, <c>"accent"</c>, <c>"positive"</c>, <c>"warning"</c>, <c>"critical"</c>, <c>"merged"</c>).
+    /// <paramref name="kind"/> must be <c>"subject_state"</c>, <c>"urgency"</c>, <c>"check_status"</c>, or <c>"review_decision"</c>.
+    /// </summary>
+    public static string SemanticTone(string kind, string value, string? subjectType = null)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(value);
+        return ConsumeJsonResult<string>(
+            NativeMethods.forgecue_semantic_tone(kind, value, subjectType));
     }
 
     public ForgeCueClient(CabiEngineConfig? config = null)

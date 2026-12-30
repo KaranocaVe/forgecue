@@ -527,4 +527,30 @@
   <data name="Settings_ImportGitify_Placeholder" xml:space="preserve"><value>C:\path\to\gitify-config.json</value></data>
   <data name="Settings_ReadOnlyConfigTitle" xml:space="preserve"><value>Configuration is read-only</value></data>
   <data name="Settings_ReadOnlyConfigMessage" xml:space="preserve"><value>Settings cannot be modified while config.json is read-only or uses a newer schema version. Use Reload or Reset configuration file under Advanced to recover.</value></data>
+  <data name="Confirm_MarkAllDoneTitle" xml:space="preserve"><value>Mark all notifications as done?</value></data>
+  <data name="Confirm_MarkAllDoneBody" xml:space="preserve"><value>Archives or dismisses all eligible notifications across providers with safe done semantics. Destructive providers like Gotify are never affected.</value></data>
+  <data name="Time_WeeksAgo" xml:space="preserve"><value>{0}w</value></data>
+  <data name="Time_MonthsAgo" xml:space="preserve"><value>{0}mo</value></data>
+  <data name="Time_YearsAgo" xml:space="preserve"><value>{0}y</value></data>
+  <data name="Error_BadCredentials" xml:space="preserve"><value>Authentication failed. Check or refresh your token in Settings.</value></data>
+  <data name="Error_MissingScopes" xml:space="preserve"><value>Your token is missing required API scopes. Update permissions in Settings.</value></data>
+  <data name="Error_SsoRequired" xml:space="preserve"><value>SAML SSO authorization is required before syncing this account.</value></data>
+  <data name="Error_IpAllowlist" xml:space="preserve"><value>Access was blocked by your organization's IP allow-list.</value></data>
+  <data name="Error_ActionForbidden" xml:space="preserve"><value>The remote service rejected this action due to insufficient permissions.</value></data>
+  <data name="Error_RateLimited" xml:space="preserve"><value>API rate limit reached. Syncing will resume automatically after cooldown.</value></data>
+  <data name="Error_RateLimitedRetry" xml:space="preserve"><value>API rate limit reached. Try again in {0}s.</value></data>
+  <data name="Error_Network" xml:space="preserve"><value>Network error while contacting the remote service. Check your connection and retry.</value></data>
+  <data name="Error_Offline" xml:space="preserve"><value>You are currently offline. ForgeCue will sync when connectivity returns.</value></data>
+  <data name="Error_Timeout" xml:space="preserve"><value>The request timed out while waiting for the remote service.</value></data>
+  <data name="Error_ServerError" xml:space="preserve"><value>The remote service returned a server error. Try again shortly.</value></data>
+  <data name="Error_NotFound" xml:space="preserve"><value>The requested notification or resource could no longer be found.</value></data>
+  <data name="Error_Validation" xml:space="preserve"><value>Invalid input or configuration value. Review your entry and try again.</value></data>
+  <data name="Error_Storage" xml:space="preserve"><value>Local storage error occurred while saving notification state.</value></data>
+  <data name="Error_CredentialStore" xml:space="preserve"><value>Windows credential store is unavailable. Verify your Windows session and retry.</value></data>
+  <data name="Error_Config" xml:space="preserve"><value>Configuration file is invalid or could not be read.</value></data>
+  <data name="Error_ConfigReadOnly" xml:space="preserve"><value>Configuration file is read-only and cannot be modified.</value></data>
+  <data name="Error_NotRunning" xml:space="preserve"><value>Sync engine is not running yet. Please wait a moment and try again.</value></data>
+  <data name="Error_Cancelled" xml:space="preserve"><value>The operation was cancelled.</value></data>
+  <data name="Error_Unsupported" xml:space="preserve"><value>This action is not supported by the selected provider.</value></data>
+  <data name="Error_Unknown" xml:space="preserve"><value>An unexpected error occurred.</value></data>
 </root>

@@ -1,4 +1,3 @@
-using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
@@ -39,8 +38,8 @@ public static class DialogService
             Color smokeColor = isDarkEffective
                 ? Color.FromArgb(0x73, 0x00, 0x00, 0x00)
                 : Color.FromArgb(0x4D, 0x00, 0x00, 0x00);
-            var smokeBrush = new SolidColorBrush(smokeColor);
-            var transparentBrush = new SolidColorBrush(Colors.Transparent);
+            SolidColorBrush smokeBrush = ThemePaletteManager.GetCachedBrush(smokeColor);
+            SolidColorBrush transparentBrush = ThemePaletteManager.TransparentBrush;
 
             appRes["ContentDialogSmokeFill"] = smokeBrush;
             appRes["SmokeFillColorDefaultBrush"] = smokeBrush;
@@ -80,25 +79,15 @@ public static class DialogService
             Color smokeColor = isDarkEffective
                 ? Color.FromArgb(0x73, 0x00, 0x00, 0x00)
                 : Color.FromArgb(0x4D, 0x00, 0x00, 0x00);
-            var smokeBrush = new SolidColorBrush(smokeColor);
-            var transparentBrush = new SolidColorBrush(Colors.Transparent);
+            SolidColorBrush smokeBrush = ThemePaletteManager.GetCachedBrush(smokeColor);
+            SolidColorBrush transparentBrush = ThemePaletteManager.TransparentBrush;
 
             dialog.Resources["ContentDialogSmokeFill"] = smokeBrush;
             dialog.Resources["SmokeFillColorDefaultBrush"] = smokeBrush;
             dialog.Resources["ContentDialogLightDismissOverlayBackground"] = transparentBrush;
             dialog.Resources["PopupLightDismissOverlayBackground"] = smokeBrush;
 
-            if (isDarkDimmed && isDarkEffective)
-            {
-                dialog.Resources["ContentDialogBackground"] = new SolidColorBrush(Color.FromArgb(255, 0x22, 0x27, 0x2E));
-                dialog.Resources["ContentDialogTopOverlay"] = new SolidColorBrush(Color.FromArgb(255, 0x2D, 0x33, 0x3B));
-                dialog.Resources["ContentDialogBorderBrush"] = new SolidColorBrush(Color.FromArgb(255, 0x44, 0x4C, 0x56));
-                dialog.Resources["ContentDialogSeparatorBorderBrush"] = new SolidColorBrush(Color.FromArgb(255, 0x37, 0x3E, 0x47));
-                foreach ((string key, Color color) in FluentIconHelper.DarkDimmedSurfaceResources)
-                {
-                    dialog.Resources[key] = new SolidColorBrush(color);
-                }
-            }
+            ThemePaletteManager.SetDarkDimmed(isDarkDimmed && isDarkEffective);
 
             TypedEventHandler<ContentDialog, ContentDialogOpenedEventArgs>? onOpened = null;
             onOpened = (sender, _) =>
@@ -120,10 +109,10 @@ public static class DialogService
 
                     if (!FluentIconHelper.IsHighContrast())
                     {
-                        Rectangle? smokeRect = FindNamedVisualChild<Rectangle>(sender, "SmokeLayerBackground");
+                        Rectangle? smokeRect = sender.FindNamedDescendant<Rectangle>("SmokeLayerBackground");
                         if (smokeRect is not null)
                         {
-                            smokeRect.Fill = new SolidColorBrush(smokeColor);
+                            smokeRect.Fill = ThemePaletteManager.GetCachedBrush(smokeColor);
                         }
                     }
                 }
@@ -199,22 +188,28 @@ public static class DialogService
         return result == ContentDialogResult.Primary;
     }
 
-    private static T? FindNamedVisualChild<T>(DependencyObject root, string name) where T : FrameworkElement
+    public static async Task<bool> ConfirmMarkAllDoneAsync(
+        LocalizationService loc,
+        XamlRoot? xamlRoot,
+        ElementTheme theme,
+        bool isDarkTheme,
+        bool isDarkDimmed)
     {
-        int count = VisualTreeHelper.GetChildrenCount(root);
-        for (int i = 0; i < count; i++)
+        if (xamlRoot is null)
         {
-            DependencyObject child = VisualTreeHelper.GetChild(root, i);
-            if (child is T typed && string.Equals(typed.Name, name, StringComparison.Ordinal))
-            {
-                return typed;
-            }
-            T? nested = FindNamedVisualChild<T>(child, name);
-            if (nested is not null)
-            {
-                return nested;
-            }
+            return false;
         }
-        return null;
+
+        var dialog = new ContentDialog
+        {
+            Title = loc.Get("Confirm_MarkAllDoneTitle"),
+            Content = loc.Get("Confirm_MarkAllDoneBody"),
+            PrimaryButtonText = loc.Get("Action_MarkAllDone"),
+            CloseButtonText = loc.Get("Action_Cancel"),
+            DefaultButton = ContentDialogButton.Close,
+        };
+        PrepareDialog(dialog, xamlRoot, theme, isDarkTheme, isDarkDimmed);
+        ContentDialogResult? result = await TryShowContentDialogAsync(dialog);
+        return result == ContentDialogResult.Primary;
     }
 }

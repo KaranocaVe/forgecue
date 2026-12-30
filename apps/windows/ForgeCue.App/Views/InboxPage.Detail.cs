@@ -96,12 +96,13 @@ public sealed partial class InboxPage
         }
 
         // 4. Capability-driven Action Strip
-        DetailMarkReadButton.IsEnabled = item.Unread;
+        DetailMarkReadButton.IsEnabled = item.CanMarkRead;
         ToolTipService.SetToolTip(
             DetailMarkReadButton,
             item.IsLocalWatermark ? loc.Get("LocalWatermark_Tooltip") : null);
 
         DetailDoneButton.Visibility = item.DoneVisibility;
+        DetailDoneButton.IsEnabled = item.CanMarkDone;
         DetailDoneButtonText.Text = item.DoneActionLabel;
         if (!string.IsNullOrEmpty(item.DoneActionPathData))
         {
@@ -120,7 +121,9 @@ public sealed partial class InboxPage
             item.IsDestructiveDone ? "DestructiveSubtleActionButtonStyle" : "SubtleActionButtonStyle"];
 
         DetailResolveButton.Visibility = item.ResolveVisibility;
+        DetailResolveButton.IsEnabled = item.CanResolve;
         DetailUnsubscribeButton.Visibility = item.UnsubscribeVisibility;
+        DetailUnsubscribeButton.IsEnabled = item.CanUnsubscribe;
 
         // 5. Summary / Excerpt Prose Band
         DetailExcerptSection.Visibility = item.HasExcerpt ? Visibility.Visible : Visibility.Collapsed;

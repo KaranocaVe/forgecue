@@ -214,7 +214,7 @@
 
                                                                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                                                                     <TextBlock
-                                                                        Text="{x:Bind RelativeTime}"
+                                                                        Text="{x:Bind RelativeTime, Mode=OneWay}"
                                                                         Style="{StaticResource CaptionTextBlockStyle}"
                                                                         Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                                                         VerticalAlignment="Center" />
@@ -222,7 +222,7 @@
                                                                         Width="5"
                                                                         Height="5"
                                                                         Fill="{ThemeResource AccentFillColorDefaultBrush}"
-                                                                        Visibility="{x:Bind TrayUnreadDotVisibility}"
+                                                                        Visibility="{x:Bind TrayUnreadDotVisibility, Mode=OneWay}"
                                                                         VerticalAlignment="Center" />
                                                                 </StackPanel>
                                                             </Grid>
@@ -264,11 +264,11 @@
                                                                     CornerRadius="4"
                                                                     Background="Transparent"
                                                                     BorderThickness="0"
-                                                                    IsEnabled="{x:Bind Unread}"
+                                                                    IsEnabled="{x:Bind CanMarkRead, Mode=OneWay}"
                                                                     Tag="{x:Bind}"
                                                                     Click="RowMarkRead_Click"
-                                                                    ToolTipService.ToolTip="{x:Bind MarkReadLabel}"
-                                                                    AutomationProperties.Name="{x:Bind MarkReadLabel}">
+                                                                    ToolTipService.ToolTip="{x:Bind MarkReadLabel, Mode=OneWay}"
+                                                                    AutomationProperties.Name="{x:Bind MarkReadLabel, Mode=OneWay}">
                                                                     <FontIcon Glyph="&#xE8C3;" FontSize="12" />
                                                                 </Button>
                                                                 <Button
@@ -278,11 +278,12 @@
                                                                     CornerRadius="4"
                                                                     Background="Transparent"
                                                                     BorderThickness="0"
-                                                                    Visibility="{x:Bind DoneVisibility}"
+                                                                    Visibility="{x:Bind DoneVisibility, Mode=OneWay}"
+                                                                    IsEnabled="{x:Bind CanMarkDone, Mode=OneWay}"
                                                                     Tag="{x:Bind}"
                                                                     Click="RowMarkDone_Click"
-                                                                    ToolTipService.ToolTip="{x:Bind DoneActionLabel}"
-                                                                    AutomationProperties.Name="{x:Bind DoneActionLabel}">
+                                                                    ToolTipService.ToolTip="{x:Bind DoneActionLabel, Mode=OneWay}"
+                                                                    AutomationProperties.Name="{x:Bind DoneActionLabel, Mode=OneWay}">
                                                                     <Grid>
                                                                         <Viewbox Width="12" Height="12" Visibility="{x:Bind UseDonePathIconVisibility}">
                                                                             <PathIcon Data="{x:Bind DonePathGeometry}" Width="16" Height="16" />

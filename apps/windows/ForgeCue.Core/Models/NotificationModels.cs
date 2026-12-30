@@ -50,6 +50,30 @@ public sealed record CabiIssueField
     public string? FillColor { get; init; }
 }
 
+public sealed record CabiActionEligibility
+{
+    [JsonPropertyName("canMarkRead")]
+    public bool CanMarkRead { get; init; }
+
+    [JsonPropertyName("canMarkDone")]
+    public bool CanMarkDone { get; init; }
+
+    [JsonPropertyName("isDestructiveDone")]
+    public bool IsDestructiveDone { get; init; }
+
+    [JsonPropertyName("isSafeForAutoDone")]
+    public bool IsSafeForAutoDone { get; init; }
+
+    [JsonPropertyName("doneSemantics")]
+    public string DoneSemantics { get; init; } = "none";
+
+    [JsonPropertyName("canResolve")]
+    public bool CanResolve { get; init; }
+
+    [JsonPropertyName("canUnsubscribe")]
+    public bool CanUnsubscribe { get; init; }
+}
+
 public sealed record CabiNotification
 {
     [JsonPropertyName("id")]
@@ -219,6 +243,15 @@ public sealed record CabiNotification
 
     [JsonPropertyName("enriched")]
     public bool Enriched { get; init; }
+
+    [JsonPropertyName("eligibility")]
+    public CabiActionEligibility Eligibility { get; init; } = new();
+
+    [JsonPropertyName("stateTone")]
+    public string StateTone { get; init; } = "neutral";
+
+    [JsonPropertyName("urgencyTone")]
+    public string UrgencyTone { get; init; } = "neutral";
 }
 
 public sealed record CabiRepositoryGroup
@@ -494,6 +527,87 @@ public sealed record PlanNotificationDeliveryRequest
 
     [JsonPropertyName("removedKeys")]
     public IReadOnlyList<string> RemovedKeys { get; init; } = [];
+
+    [JsonPropertyName("hasRemainingUnread")]
+    public bool HasRemainingUnread { get; init; } = true;
+}
+
+public sealed record CabiBatchDoneItem
+{
+    [JsonPropertyName("accountId")]
+    public required string AccountId { get; init; }
+
+    [JsonPropertyName("eligibility")]
+    public required CabiActionEligibility Eligibility { get; init; }
+}
+
+public sealed record CabiBatchDoneSummary
+{
+    [JsonPropertyName("eligibleCount")]
+    public ulong EligibleCount { get; init; }
+
+    [JsonPropertyName("destructiveCount")]
+    public ulong DestructiveCount { get; init; }
+
+    [JsonPropertyName("safeCount")]
+    public ulong SafeCount { get; init; }
+
+    [JsonPropertyName("distinctDestructiveAccounts")]
+    public ulong DistinctDestructiveAccounts { get; init; }
+
+    [JsonPropertyName("dominantSemantics")]
+    public string DominantSemantics { get; init; } = "none";
+
+    [JsonPropertyName("isMixedDestructive")]
+    public bool IsMixedDestructive { get; init; }
+
+    [JsonPropertyName("requiresConfirmation")]
+    public bool RequiresConfirmation { get; init; }
+}
+
+public sealed record CabiRelativeTime
+{
+    [JsonPropertyName("bucket")]
+    public string Bucket { get; init; } = "just_now";
+
+    [JsonPropertyName("count")]
+    public ulong Count { get; init; }
+
+    [JsonPropertyName("year")]
+    public int Year { get; init; }
+
+    [JsonPropertyName("month")]
+    public uint Month { get; init; }
+
+    [JsonPropertyName("day")]
+    public uint Day { get; init; }
+}
+
+public sealed record CabiDateGroup
+{
+    [JsonPropertyName("bucket")]
+    public string Bucket { get; init; } = string.Empty;
+
+    [JsonPropertyName("year")]
+    public int Year { get; init; }
+
+    [JsonPropertyName("month")]
+    public uint Month { get; init; }
+
+    [JsonPropertyName("day")]
+    public uint Day { get; init; }
+}
+
+public sealed record CabiRgb
+{
+    [JsonPropertyName("r")]
+    public byte R { get; init; }
+
+    [JsonPropertyName("g")]
+    public byte G { get; init; }
+
+    [JsonPropertyName("b")]
+    public byte B { get; init; }
 }
 
 public sealed record CabiCoalescedBatch

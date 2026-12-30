@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Globalization;
 using ForgeCue.App.Services;
 using ForgeCue.App.ViewModels;
@@ -5,9 +6,7 @@ using ForgeCue.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
-using Windows.UI;
 
 namespace ForgeCue.App.Views;
 
@@ -15,14 +14,13 @@ public sealed partial class InboxPage : Page
 {
     private const double NarrowThresholdWidth = 720.0;
 
+    private readonly ObservableCollection<NotificationGroupViewModel> _groups = [];
     private AppStateController? _controller;
     private NotificationItemViewModel? _selectedItem;
     private ItemsStackPanel? _inboxItemsPanel;
     private bool _narrowShowingDetail;
     private bool _suppressSelectionChanged;
     private bool _updatingInfoBar;
-    private bool _requestedDarkDimmed;
-    private bool _darkDimmedApplied;
     private double _lastAppliedLabelColumnWidth = 168.0;
     private string? _lastLocalizedLanguage;
     private string? _lastViewScopeKey;
@@ -38,6 +36,7 @@ public sealed partial class InboxPage : Page
     public InboxPage()
     {
         InitializeComponent();
+        GroupedNotificationsSource.Source = _groups;
         Loaded += (_, _) =>
         {
             UpdateNarrowPaneVisibility();
@@ -49,7 +48,6 @@ public sealed partial class InboxPage : Page
 
     private void InboxPage_ActualThemeChanged(FrameworkElement sender, object args)
     {
-        ApplyDarkDimmedSurface(_requestedDarkDimmed);
         if (_controller is not null)
         {
             RefreshView();
@@ -71,36 +69,6 @@ public sealed partial class InboxPage : Page
         }
     }
 
-    public void ApplyDarkDimmedSurface(bool isDarkDimmed)
-    {
-        _requestedDarkDimmed = isDarkDimmed;
-        bool effectiveDimmed = isDarkDimmed && !FluentIconHelper.IsHighContrast();
-        if (effectiveDimmed == _darkDimmedApplied)
-        {
-            return;
-        }
-
-        _darkDimmedApplied = effectiveDimmed;
-        if (effectiveDimmed)
-        {
-            var cardFill = new SolidColorBrush(Color.FromArgb(255, 0x2D, 0x33, 0x3B));
-            var cardBorder = new SolidColorBrush(Color.FromArgb(255, 0x44, 0x4C, 0x56));
-            MasterPane.Background = cardFill;
-            MasterPane.BorderBrush = cardBorder;
-            DetailPane.Background = cardFill;
-            DetailPane.BorderBrush = cardBorder;
-        }
-        else
-        {
-            // MasterPane & DetailPane derive ThemeResource fills/strokes from InboxSheetBorderStyle,
-            // so clearing the code-behind local override restores dynamic Light/Dark/HighContrast cards.
-            MasterPane.ClearValue(Border.BackgroundProperty);
-            MasterPane.ClearValue(Border.BorderBrushProperty);
-            DetailPane.ClearValue(Border.BackgroundProperty);
-            DetailPane.ClearValue(Border.BorderBrushProperty);
-        }
-    }
-
     public void SetNarrowDetailVisible(bool showDetail)
     {
         _narrowShowingDetail = showDetail && _selectedItem is not null;
@@ -112,10 +80,14 @@ public sealed partial class InboxPage : Page
         if (_controller is not null)
         {
             _controller.StateChanged -= OnStateChanged;
+            _controller.RelativeTimeTicked -= OnRelativeTimeTicked;
+            _controller.InFlightStateChanged -= OnInFlightStateChanged;
         }
 
         _controller = controller;
         _controller.StateChanged += OnStateChanged;
+        _controller.RelativeTimeTicked += OnRelativeTimeTicked;
+        _controller.InFlightStateChanged += OnInFlightStateChanged;
         RefreshView();
     }
 
@@ -124,6 +96,8 @@ public sealed partial class InboxPage : Page
         if (_controller is not null)
         {
             _controller.StateChanged -= OnStateChanged;
+            _controller.RelativeTimeTicked -= OnRelativeTimeTicked;
+            _controller.InFlightStateChanged -= OnInFlightStateChanged;
             _controller = null;
         }
     }
@@ -143,12 +117,57 @@ public sealed partial class InboxPage : Page
         if (_controller is not null)
         {
             _controller.StateChanged -= OnStateChanged;
+            _controller.RelativeTimeTicked -= OnRelativeTimeTicked;
+            _controller.InFlightStateChanged -= OnInFlightStateChanged;
         }
     }
 
     private void OnStateChanged()
     {
         RefreshView();
+    }
+
+    private void OnRelativeTimeTicked(long nowEpochMs)
+    {
+        if (_controller is null) return;
+        LocalizationService loc = _controller.Loc;
+
+        foreach (NotificationGroupViewModel group in _groups)
+        {
+            foreach (NotificationItemViewModel item in group)
+            {
+                item.RefreshRelativeTime(nowEpochMs, loc);
+            }
+        }
+
+        if (_selectedItem is not null)
+        {
+            DetailTimeText.Text = _selectedItem.RelativeTimeWithAgo;
+            DetailCtxUpdatedText.Text = _selectedItem.FullUpdatedTimeDisplay;
+        }
+    }
+
+    private void OnInFlightStateChanged(string compositeKey, bool isInFlight)
+    {
+        foreach (NotificationGroupViewModel group in _groups)
+        {
+            foreach (NotificationItemViewModel item in group)
+            {
+                if (string.Equals(item.CompositeKey, compositeKey, StringComparison.Ordinal))
+                {
+                    item.SetInFlight(isInFlight);
+                }
+            }
+        }
+
+        if (_selectedItem is not null &&
+            string.Equals(_selectedItem.CompositeKey, compositeKey, StringComparison.Ordinal))
+        {
+            DetailMarkReadButton.IsEnabled = _selectedItem.CanMarkRead;
+            DetailDoneButton.IsEnabled = _selectedItem.CanMarkDone;
+            DetailResolveButton.IsEnabled = _selectedItem.CanResolve;
+            DetailUnsubscribeButton.IsEnabled = _selectedItem.CanUnsubscribe;
+        }
     }
 
     private void SetSelectedItemProgrammatically(NotificationItemViewModel? item)
@@ -167,50 +186,41 @@ public sealed partial class InboxPage : Page
     public void SelectFirstItemIfNoneSelected()
     {
         if (_selectedItem is not null) return;
-        if (GroupedNotificationsSource.Source is List<NotificationGroupViewModel> groups)
+        NotificationItemViewModel? first = _groups.SelectMany(static g => g).FirstOrDefault();
+        if (first is not null)
         {
-            NotificationItemViewModel? first = groups.SelectMany(g => g).FirstOrDefault();
-            if (first is not null)
-            {
-                SetSelectedItemProgrammatically(first);
-                RenderDetail(first);
-            }
+            SetSelectedItemProgrammatically(first);
+            RenderDetail(first);
         }
     }
 
     public void SelectNotificationByForge(string forge)
     {
-        if (GroupedNotificationsSource.Source is List<NotificationGroupViewModel> groups)
+        NotificationItemViewModel? match = _groups
+            .SelectMany(static g => g)
+            .FirstOrDefault(i => string.Equals(i.Model.Forge, forge, StringComparison.OrdinalIgnoreCase));
+        if (match is not null)
         {
-            NotificationItemViewModel? match = groups
-                .SelectMany(g => g)
-                .FirstOrDefault(i => string.Equals(i.Model.Forge, forge, StringComparison.OrdinalIgnoreCase));
-            if (match is not null)
-            {
-                SetSelectedItemProgrammatically(match);
-                RenderDetail(match);
-            }
+            SetSelectedItemProgrammatically(match);
+            RenderDetail(match);
         }
     }
 
     public void SelectNotificationByIdentifier(string identifier)
     {
-        if (GroupedNotificationsSource.Source is List<NotificationGroupViewModel> groups)
+        NotificationItemViewModel? match = _groups
+            .SelectMany(static g => g)
+            .FirstOrDefault(i => string.Equals(i.Identifier, identifier, StringComparison.OrdinalIgnoreCase));
+        if (match is not null)
         {
-            NotificationItemViewModel? match = groups
-                .SelectMany(g => g)
-                .FirstOrDefault(i => string.Equals(i.Identifier, identifier, StringComparison.OrdinalIgnoreCase));
-            if (match is not null)
-            {
-                SetSelectedItemProgrammatically(match);
-                RenderDetail(match);
-            }
+            SetSelectedItemProgrammatically(match);
+            RenderDetail(match);
         }
     }
 
     public void RefreshView()
     {
-        if (_controller is null) return;
+        if (_controller is not AppStateController controller) return;
 
         ApplyLocalizedChrome();
         SyncMenuFlyoutCheckmarks();
@@ -218,39 +228,103 @@ public sealed partial class InboxPage : Page
         UpdateStatusInfoBar();
         UpdateStickyGroupHeaders();
 
-        bool canMarkAllDone = _controller.HasAnyNonDestructiveDoneAccount;
+        bool canMarkAllDone = controller.HasAnyNonDestructiveDoneAccount;
         MarkAllDoneMenuItem.IsEnabled = canMarkAllDone;
         MarkAllDoneMenuItem.Visibility = canMarkAllDone ? Visibility.Visible : Visibility.Collapsed;
 
-        string scopeKey = $"{_controller.ActiveCategory}|{_controller.ActiveAccountId}|{_controller.ActiveRepository}|{_controller.SearchQuery}|{_controller.GroupBy}|{_controller.SortOrder}|{_controller.ShowRead}";
+        string scopeKey = $"{controller.ActiveCategory}|{controller.ActiveAccountId}|{controller.ActiveRepository}|{controller.SearchQuery}|{controller.GroupBy}|{controller.SortOrder}|{controller.ShowRead}";
         bool sameScope = string.Equals(scopeKey, _lastViewScopeKey, StringComparison.Ordinal);
         _lastViewScopeKey = scopeKey;
 
-        ScrollViewer? listScrollViewer = FindDescendant<ScrollViewer>(NotificationListView);
-        double savedVerticalOffset = sameScope ? (listScrollViewer?.VerticalOffset ?? 0.0) : 0.0;
+        bool isDark = controller.IsDarkTheme;
+        bool isDarkDimmed = controller.IsDarkDimmed;
+        bool wrapTitle = controller.Config.Ui.WrapNotificationTitle;
+        bool stickyHeaders = controller.Config.Ui.StickyRepositoryHeaders;
+        string activeGroupBy = controller.GroupBy;
+        LocalizationService loc = controller.Loc;
+        IReadOnlyDictionary<string, CabiAccount> accounts = controller.AccountsById();
+        IReadOnlyDictionary<string, CabiProviderDescriptor> providers = controller.ProvidersById;
+        long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-        bool isDark = _controller.IsDarkTheme;
-        List<NotificationGroupViewModel> groups = _controller.QueryCurrentGroups(isDarkOverride: isDark);
+        List<CabiNotificationGroup> rawGroups = controller.QueryCurrentRawGroups();
         string? priorKey = _selectedItem?.CompositeKey;
 
+        // Reconcile persistent ObservableCollection<NotificationGroupViewModel> incrementally
+        // via InboxDiffEngine so WinUI 3 ListView preserves virtualization and scroll offsets natively.
         _suppressSelectionChanged = true;
         try
         {
-            GroupedNotificationsSource.Source = groups;
+            InboxDiffEngine.ReconcileGroups(
+                _groups,
+                rawGroups,
+                static existing => existing.Key,
+                static desired => desired.Key,
+                static existing => existing,
+                static desired => desired.Notifications,
+                desiredGroup => new NotificationGroupViewModel(
+                    desiredGroup,
+                    accounts,
+                    providers,
+                    loc,
+                    isDark,
+                    wrapTitle,
+                    isDarkDimmed,
+                    stickyHeaders,
+                    controller.IsNotificationInFlight,
+                    nowMs),
+                (existingGroup, desiredGroup) => existingGroup.UpdateHeader(
+                    desiredGroup,
+                    accounts,
+                    providers,
+                    loc,
+                    isDark,
+                    isDarkDimmed,
+                    stickyHeaders),
+                static existingItem => existingItem.CompositeKey,
+                static desiredItem => desiredItem.CompositeKey,
+                desiredItem => new NotificationItemViewModel(
+                    desiredItem,
+                    accounts.TryGetValue(desiredItem.AccountId, out CabiAccount? acct) ? acct : null,
+                    loc,
+                    isDark,
+                    activeGroupBy: activeGroupBy,
+                    wrapNotificationTitle: wrapTitle,
+                    providerDisplayName: providers.TryGetValue(desiredItem.Forge, out CabiProviderDescriptor? desc)
+                        ? desc.DisplayName
+                        : desiredItem.Forge,
+                    isInFlight: controller.IsNotificationInFlight(desiredItem.CompositeKey),
+                    nowEpochMs: nowMs),
+                (existingItem, desiredItem) =>
+                {
+                    NotificationItemState nextState = NotificationItemState.Create(
+                        desiredItem,
+                        accounts.TryGetValue(desiredItem.AccountId, out CabiAccount? acct) ? acct : null,
+                        loc,
+                        nowEpochMs: nowMs,
+                        activeGroupBy: activeGroupBy,
+                        wrapNotificationTitle: wrapTitle,
+                        providerDisplayName: providers.TryGetValue(desiredItem.Forge, out CabiProviderDescriptor? desc)
+                            ? desc.DisplayName
+                            : desiredItem.Forge,
+                        isInFlight: controller.IsNotificationInFlight(desiredItem.CompositeKey),
+                        sanitizeContainer: FluentIconHelper.SanitizeContainerDisplayName,
+                        sanitizeHost: FluentIconHelper.SanitizeHostnameForDisplay);
+                    return existingItem.Update(nextState, loc, isDark);
+                });
         }
         finally
         {
             _suppressSelectionChanged = false;
         }
 
-        int totalVisible = groups.Sum(g => g.Count);
+        int totalVisible = _groups.Sum(static g => g.Count);
         ViewHeaderCountText.Text = totalVisible.ToString(CultureInfo.InvariantCulture);
 
         if (totalVisible == 0)
         {
             NotificationListView.Visibility = Visibility.Collapsed;
             EmptyStatePanel.Visibility = Visibility.Visible;
-            ApplyEmptyStatePresentation(_controller);
+            ApplyEmptyStatePresentation(controller);
 
             SetSelectedItemProgrammatically(null);
             _selectedItem = null;
@@ -264,7 +338,7 @@ public sealed partial class InboxPage : Page
         EmptyStatePanel.Visibility = Visibility.Collapsed;
 
         NotificationItemViewModel? matchedPrior = !string.IsNullOrEmpty(priorKey)
-            ? groups.SelectMany(g => g).FirstOrDefault(i => i.CompositeKey == priorKey)
+            ? _groups.SelectMany(static g => g).FirstOrDefault(i => i.CompositeKey == priorKey)
             : null;
 
         if (!string.IsNullOrEmpty(priorKey) && matchedPrior is null && _narrowShowingDetail)
@@ -273,13 +347,21 @@ public sealed partial class InboxPage : Page
             _narrowShowingDetail = false;
         }
 
-        NotificationItemViewModel? nextSelection = matchedPrior ?? groups.SelectMany(g => g).FirstOrDefault();
+        NotificationItemViewModel? nextSelection = matchedPrior ?? _groups.SelectMany(static g => g).FirstOrDefault();
 
         if (nextSelection is not null)
         {
-            SetSelectedItemProgrammatically(nextSelection);
+            if (!ReferenceEquals(NotificationListView.SelectedItem, nextSelection))
+            {
+                SetSelectedItemProgrammatically(nextSelection);
+            }
             RenderDetail(nextSelection);
             UpdateNarrowPaneVisibility();
+
+            if (!sameScope)
+            {
+                NotificationListView.ScrollIntoView(nextSelection);
+            }
         }
         else
         {
@@ -287,24 +369,6 @@ public sealed partial class InboxPage : Page
             RenderDetail(null);
             _narrowShowingDetail = false;
             UpdateNarrowPaneVisibility();
-        }
-
-        if (sameScope && savedVerticalOffset > 0.5)
-        {
-            double offsetToRestore = savedVerticalOffset;
-            DispatcherQueue?.TryEnqueue(() =>
-            {
-                FindDescendant<ScrollViewer>(NotificationListView)
-                    ?.ChangeView(null, offsetToRestore, null, disableAnimation: true);
-            });
-        }
-        else if (!sameScope)
-        {
-            DispatcherQueue?.TryEnqueue(() =>
-            {
-                FindDescendant<ScrollViewer>(NotificationListView)
-                    ?.ChangeView(null, 0, null, disableAnimation: true);
-            });
         }
     }
 
@@ -361,26 +425,6 @@ public sealed partial class InboxPage : Page
         {
             EmptyStateCtaButton.Style = style;
         }
-    }
-
-    private static T? FindDescendant<T>(DependencyObject? root) where T : DependencyObject
-    {
-        if (root is null) return null;
-        int count = VisualTreeHelper.GetChildrenCount(root);
-        for (int i = 0; i < count; i++)
-        {
-            DependencyObject child = VisualTreeHelper.GetChild(root, i);
-            if (child is T typed)
-            {
-                return typed;
-            }
-            T? nested = FindDescendant<T>(child);
-            if (nested is not null)
-            {
-                return nested;
-            }
-        }
-        return null;
     }
 
     private void ApplyLocalizedChrome()
@@ -543,10 +587,12 @@ public sealed partial class InboxPage : Page
         }
         else if (snap.FailedAccountCount > 0 || snap.GlobalError is not null)
         {
-            string msg = snap.GlobalError?.Message
-                ?? snap.AccountNotifications.FirstOrDefault(b => b.Error is not null)?.Error?.Message
-                ?? loc.GetPlural("Banner_SyncFailedFallback", snap.FailedAccountCount, snap.FailedAccountCount);
-            signature = $"sync:{snap.FailedAccountCount}:{msg}";
+            CabiErrorInfo? structuredErr = snap.GlobalError
+                ?? snap.AccountNotifications.FirstOrDefault(b => b.Error is not null)?.Error;
+            string msg = structuredErr is not null
+                ? _controller.LocalizeError(structuredErr)
+                : loc.GetPlural("Banner_SyncFailedFallback", snap.FailedAccountCount, snap.FailedAccountCount);
+            signature = $"sync:{snap.FailedAccountCount}:{structuredErr?.Kind}:{msg}";
             severity = InfoBarSeverity.Warning;
             title = loc.Get("Status_Error");
             message = msg;

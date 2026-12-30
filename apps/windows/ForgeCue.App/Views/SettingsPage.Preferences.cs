@@ -229,7 +229,7 @@ public sealed partial class SettingsPage
             () => !string.IsNullOrWhiteSpace(updateService.AvailableVersion)
                 ? updateService.DownloadUpdatesAsync()
                 : updateService.CheckForUpdatesAsync(userInitiated: true),
-            ex => ShowInfo(InfoBarSeverity.Error, ex.Message));
+            ex => ShowInfo(InfoBarSeverity.Error, _controller?.LocalizeException(ex) ?? ex.Message));
     }
 
     private void UpdateUpdatesSectionUi()
@@ -518,15 +518,30 @@ public sealed partial class SettingsPage
 
         try
         {
-            string canonical = _controller.Client.ValidateSearchToken(raw);
+            List<string> parsedTokens = ForgeCueClient.ParseFilterTokenList(raw);
+            if (parsedTokens.Count == 0)
+            {
+                return;
+            }
+
             ForgeCueConfigDocument current = _controller.Client.GetConfig();
             List<string> updated = isInclude
                 ? new List<string>(current.Filters.IncludeSearchTokens)
                 : new List<string>(current.Filters.ExcludeSearchTokens);
-            if (!updated.Contains(canonical, StringComparer.OrdinalIgnoreCase))
+
+            var addedTokens = new List<string>(parsedTokens.Count);
+            foreach (string canonical in parsedTokens)
             {
-                updated.Add(canonical);
+                if (!updated.Contains(canonical, StringComparer.OrdinalIgnoreCase))
+                {
+                    updated.Add(canonical);
+                    addedTokens.Add(canonical);
+                }
             }
+
+            string displayAdded = addedTokens.Count > 0
+                ? string.Join(", ", addedTokens)
+                : string.Join(", ", parsedTokens);
 
             object patch = isInclude
                 ? new { filters = new { includeSearchTokens = updated } }
@@ -537,12 +552,12 @@ public sealed partial class SettingsPage
                 if (_controller is null) return;
                 input.Text = string.Empty;
                 PopulateAll();
-                ShowInfo(InfoBarSeverity.Success, _controller.Loc.Format("Settings_Msg_TokenAdded", canonical));
+                ShowInfo(InfoBarSeverity.Success, _controller.Loc.Format("Settings_Msg_TokenAdded", displayAdded));
             });
         }
         catch (Exception ex)
         {
-            ShowInfo(InfoBarSeverity.Error, ex.Message);
+            ShowInfo(InfoBarSeverity.Error, _controller.LocalizeException(ex));
         }
     }
 
@@ -566,7 +581,7 @@ public sealed partial class SettingsPage
         }
         catch (Exception ex)
         {
-            ShowInfo(InfoBarSeverity.Error, ex.Message);
+            ShowInfo(InfoBarSeverity.Error, _controller.LocalizeException(ex));
         }
     }
 }

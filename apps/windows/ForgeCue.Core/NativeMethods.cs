@@ -16,7 +16,7 @@ internal struct ForgeCueJsonResult
 
 /// <summary>
 /// Source-generated P/Invoke declarations matching every exported symbol in
-/// <c>crates/forgecue-cabi/include/forgecue_cabi.h</c> (Contract Version 0.7.0 — 75 symbols).
+/// <c>crates/forgecue-cabi/include/forgecue_cabi.h</c> (Contract Version 0.8.0 — 88 symbols).
 /// </summary>
 internal static unsafe partial class NativeMethods
 {
@@ -36,7 +36,7 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(LibraryName)]
     internal static partial void forgecue_json_result_free(ForgeCueJsonResult result);
 
-    /* ---- Localization, Shortcuts & Delivery Helpers (5) ---- */
+    /* ---- Localization, Shortcuts, Delivery & Presentation Helpers (13) ---- */
 
     [LibraryImport(LibraryName)]
     internal static partial ForgeCueJsonResult forgecue_supported_languages();
@@ -58,6 +58,45 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial ForgeCueJsonResult forgecue_plan_notification_delivery(
         string? requestJson);
+
+    [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial ForgeCueJsonResult forgecue_parse_filter_token_list(
+        string input);
+
+    [LibraryImport(LibraryName)]
+    internal static partial ForgeCueJsonResult forgecue_classify_relative_time(
+        long updatedAtEpochMs,
+        long nowEpochMs,
+        long useCalendarAfterDays);
+
+    [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial ForgeCueJsonResult forgecue_classify_date_group(
+        string isoDate,
+        string localTodayIso);
+
+    [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial ForgeCueJsonResult forgecue_classify_batch_done(
+        string? itemsJson);
+
+    [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int forgecue_is_network_host_label(
+        string? label);
+
+    [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial uint forgecue_avatar_palette_index(
+        string? seed,
+        uint paletteLen);
+
+    [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial ForgeCueJsonResult forgecue_wcag_adjusted_label_rgb(
+        string hex,
+        int isDark);
+
+    [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial ForgeCueJsonResult forgecue_semantic_tone(
+        string kind,
+        string value,
+        string? subjectTypeOrNull);
 
     /* ---- Cancellation Tokens ---- */
 
@@ -176,6 +215,11 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport(LibraryName)]
     internal static partial ForgeCueJsonResult forgecue_engine_facet_counts(nint engine);
+
+    [LibraryImport(LibraryName)]
+    internal static partial ForgeCueJsonResult forgecue_engine_facet_counts_filtered(
+        nint engine,
+        int unreadOnlyMode);
 
     [LibraryImport(LibraryName)]
     internal static partial ForgeCueJsonResult forgecue_engine_get_config(nint engine);
@@ -419,6 +463,31 @@ internal static unsafe partial class NativeMethods
     internal static partial void forgecue_engine_patch_config_json_async(
         nint engine,
         string patchJson,
+        delegate* unmanaged[Cdecl]<nint, int, byte*, byte*, void> cb,
+        nint userData);
+
+    [LibraryImport(LibraryName)]
+    internal static partial void forgecue_engine_reload_config_async(
+        nint engine,
+        delegate* unmanaged[Cdecl]<nint, int, byte*, byte*, void> cb,
+        nint userData);
+
+    [LibraryImport(LibraryName, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial void forgecue_engine_import_gitify_config_async(
+        nint engine,
+        string path,
+        delegate* unmanaged[Cdecl]<nint, int, byte*, byte*, void> cb,
+        nint userData);
+
+    [LibraryImport(LibraryName)]
+    internal static partial void forgecue_engine_reset_settings_async(
+        nint engine,
+        delegate* unmanaged[Cdecl]<nint, int, byte*, byte*, void> cb,
+        nint userData);
+
+    [LibraryImport(LibraryName)]
+    internal static partial void forgecue_engine_reset_config_file_async(
+        nint engine,
         delegate* unmanaged[Cdecl]<nint, int, byte*, byte*, void> cb,
         nint userData);
 

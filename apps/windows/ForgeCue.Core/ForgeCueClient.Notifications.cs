@@ -51,6 +51,19 @@ public sealed partial class ForgeCueClient
                 NativeMethods.forgecue_engine_facet_counts(engine)));
     }
 
+    /// <summary>
+    /// Computes filter facet counts optionally restricted by unread state:
+    /// <see langword="null"/> for all notifications, <see langword="false"/> for read only,
+    /// <see langword="true"/> for unread only.
+    /// </summary>
+    public CabiFacetCounts GetFacetCountsFiltered(bool? unreadOnly)
+    {
+        int mode = unreadOnly is null ? -1 : (unreadOnly.Value ? 1 : 0);
+        return WithEngineReadLock(engine =>
+            ConsumeJsonResult<CabiFacetCounts>(
+                NativeMethods.forgecue_engine_facet_counts_filtered(engine, mode)));
+    }
+
     public Task<CabiStateSnapshot> RefreshAsync(
         bool force = false,
         CancellationToken cancellationToken = default)

@@ -527,4 +527,30 @@
   <data name="Settings_ImportGitify_Placeholder" xml:space="preserve"><value>C:\ścieżka\do\gitify-config.json</value></data>
   <data name="Settings_ReadOnlyConfigTitle" xml:space="preserve"><value>Konfiguracja jest tylko do odczytu</value></data>
   <data name="Settings_ReadOnlyConfigMessage" xml:space="preserve"><value>Nie można zmieniać ustawień, gdy plik config.json jest tylko do odczytu lub używa nowszej wersji schematu. Użyj opcji Wczytaj ponownie lub Resetuj plik konfiguracji w sekcji Zaawansowane, aby odzyskać edycję.</value></data>
+  <data name="Confirm_MarkAllDoneTitle" xml:space="preserve"><value>Oznaczyć wszystkie powiadomienia jako gotowe?</value></data>
+  <data name="Confirm_MarkAllDoneBody" xml:space="preserve"><value>Archiwizuje lub zamyka wszystkie kwalifikujące się powiadomienia u dostawców z bezpiecznym kończeniem. Destrukcyjni dostawcy, tacy jak Gotify, nigdy nie są objęci tą operacją.</value></data>
+  <data name="Time_WeeksAgo" xml:space="preserve"><value>{0} tyg.</value></data>
+  <data name="Time_MonthsAgo" xml:space="preserve"><value>{0} mies.</value></data>
+  <data name="Time_YearsAgo" xml:space="preserve"><value>{0} l.</value></data>
+  <data name="Error_BadCredentials" xml:space="preserve"><value>Uwierzytelnianie nie powiodło się. Sprawdź lub odśwież token w Ustawieniach.</value></data>
+  <data name="Error_MissingScopes" xml:space="preserve"><value>Token nie posiada wymaganych uprawnień API. Zaktualizuj uprawnienia w Ustawieniach.</value></data>
+  <data name="Error_SsoRequired" xml:space="preserve"><value>Przed synchronizacją tego konta wymagana jest autoryzacja SAML SSO.</value></data>
+  <data name="Error_IpAllowlist" xml:space="preserve"><value>Dostęp został zablokowany przez listę dozwolonych adresów IP Twojej organizacji.</value></data>
+  <data name="Error_ActionForbidden" xml:space="preserve"><value>Usługa zdalna odrzuciła tę akcję z powodu niewystarczających uprawnień.</value></data>
+  <data name="Error_RateLimited" xml:space="preserve"><value>Osiągnięto limit zapytań API. Synchronizacja zostanie wznowiona automatycznie po przerwie.</value></data>
+  <data name="Error_RateLimitedRetry" xml:space="preserve"><value>Osiągnięto limit zapytań API. Spróbuj ponownie za {0} s.</value></data>
+  <data name="Error_Network" xml:space="preserve"><value>Błąd sieci podczas łączenia z usługą zdalną. Sprawdź połączenie i spróbuj ponownie.</value></data>
+  <data name="Error_Offline" xml:space="preserve"><value>Jesteś obecnie offline. ForgeCue zsynchronizuje się po przywróceniu połączenia.</value></data>
+  <data name="Error_Timeout" xml:space="preserve"><value>Przekroczono limit czasu oczekiwania na odpowiedź usługi zdalnej.</value></data>
+  <data name="Error_ServerError" xml:space="preserve"><value>Usługa zdalna zwróciła błąd serwera. Spróbuj ponownie za chwilę.</value></data>
+  <data name="Error_NotFound" xml:space="preserve"><value>Żądane powiadomienie lub zasób nie zostały znalezione.</value></data>
+  <data name="Error_Validation" xml:space="preserve"><value>Nieprawidłowe dane wejściowe lub wartość konfiguracji. Sprawdź wpis i spróbuj ponownie.</value></data>
+  <data name="Error_Storage" xml:space="preserve"><value>Wystąpił lokalny błąd pamięci podczas zapisywania stanu powiadomień.</value></data>
+  <data name="Error_CredentialStore" xml:space="preserve"><value>Magazyn poświadczeń systemu Windows jest niedostępny. Sprawdź sesję systemu Windows i spróbuj ponownie.</value></data>
+  <data name="Error_Config" xml:space="preserve"><value>Plik konfiguracji jest nieprawidłowy lub nie można go odczytać.</value></data>
+  <data name="Error_ConfigReadOnly" xml:space="preserve"><value>Plik konfiguracji jest tylko do odczytu i nie można go zmodyfikować.</value></data>
+  <data name="Error_NotRunning" xml:space="preserve"><value>Silnik synchronizacji jeszcze nie działa. Poczekaj chwilę i spróbuj ponownie.</value></data>
+  <data name="Error_Cancelled" xml:space="preserve"><value>Operacja została anulowana.</value></data>
+  <data name="Error_Unsupported" xml:space="preserve"><value>Ta akcja nie jest obsługiwana przez wybranego dostawcę.</value></data>
+  <data name="Error_Unknown" xml:space="preserve"><value>Wystąpił nieoczekiwany błąd.</value></data>
 </root>

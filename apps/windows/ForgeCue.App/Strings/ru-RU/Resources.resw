@@ -527,4 +527,30 @@
   <data name="Settings_ImportGitify_Placeholder" xml:space="preserve"><value>C:\путь\к\gitify-config.json</value></data>
   <data name="Settings_ReadOnlyConfigTitle" xml:space="preserve"><value>Конфигурация только для чтения</value></data>
   <data name="Settings_ReadOnlyConfigMessage" xml:space="preserve"><value>Параметры нельзя изменить, пока config.json открыт только для чтения или использует более новую версию схемы. Используйте «Перезагрузить» или «Сбросить файл конфигурации» в разделе «Дополнительно» для восстановления.</value></data>
+  <data name="Confirm_MarkAllDoneTitle" xml:space="preserve"><value>Отметить все уведомления как выполненные?</value></data>
+  <data name="Confirm_MarkAllDoneBody" xml:space="preserve"><value>Архивирует или скрывает все подходящие уведомления у провайдеров с безопасным завершением. Провайдеры с удалением на сервере, такие как Gotify, не будут затронуты.</value></data>
+  <data name="Time_WeeksAgo" xml:space="preserve"><value>{0} нед</value></data>
+  <data name="Time_MonthsAgo" xml:space="preserve"><value>{0} мес</value></data>
+  <data name="Time_YearsAgo" xml:space="preserve"><value>{0} г</value></data>
+  <data name="Error_BadCredentials" xml:space="preserve"><value>Ошибка аутентификации. Проверьте или обновите токен в настройках.</value></data>
+  <data name="Error_MissingScopes" xml:space="preserve"><value>Токену не хватает требуемых областей доступа API. Обновите разрешения в настройках.</value></data>
+  <data name="Error_SsoRequired" xml:space="preserve"><value>Перед синхронизацией этой учётной записи требуется авторизация SAML SSO.</value></data>
+  <data name="Error_IpAllowlist" xml:space="preserve"><value>Доступ заблокирован списком разрешённых IP-адресов вашей организации.</value></data>
+  <data name="Error_ActionForbidden" xml:space="preserve"><value>Удалённый сервис отклонил действие из-за недостаточных прав.</value></data>
+  <data name="Error_RateLimited" xml:space="preserve"><value>Превышен лимит запросов к API. Синхронизация автоматически возобновится после паузы.</value></data>
+  <data name="Error_RateLimitedRetry" xml:space="preserve"><value>Превышен лимит запросов к API. Повторите попытку через {0} с.</value></data>
+  <data name="Error_Network" xml:space="preserve"><value>Сетевая ошибка при обращении к удалённому сервису. Проверьте подключение и повторите попытку.</value></data>
+  <data name="Error_Offline" xml:space="preserve"><value>Нет подключения к сети. ForgeCue выполнит синхронизацию после восстановления связи.</value></data>
+  <data name="Error_Timeout" xml:space="preserve"><value>Превышено время ожидания ответа от удалённого сервиса.</value></data>
+  <data name="Error_ServerError" xml:space="preserve"><value>Удалённый сервис вернул ошибку сервера. Повторите попытку позже.</value></data>
+  <data name="Error_NotFound" xml:space="preserve"><value>Запрошенное уведомление или ресурс больше не найдены.</value></data>
+  <data name="Error_Validation" xml:space="preserve"><value>Некорректные входные данные или параметр конфигурации. Проверьте ввод и повторите попытку.</value></data>
+  <data name="Error_Storage" xml:space="preserve"><value>Произошла ошибка локального хранилища при сохранении состояния уведомлений.</value></data>
+  <data name="Error_CredentialStore" xml:space="preserve"><value>Хранилище учётных данных Windows недоступно. Проверьте сеанс Windows и повторите попытку.</value></data>
+  <data name="Error_Config" xml:space="preserve"><value>Файл конфигурации повреждён или не может быть прочитан.</value></data>
+  <data name="Error_ConfigReadOnly" xml:space="preserve"><value>Файл конфигурации открыт только для чтения и не может быть изменён.</value></data>
+  <data name="Error_NotRunning" xml:space="preserve"><value>Движок синхронизации ещё не запущен. Подождите немного и повторите попытку.</value></data>
+  <data name="Error_Cancelled" xml:space="preserve"><value>Операция отменена.</value></data>
+  <data name="Error_Unsupported" xml:space="preserve"><value>Выбранный провайдер не поддерживает это действие.</value></data>
+  <data name="Error_Unknown" xml:space="preserve"><value>Произошла непредвиденная ошибка.</value></data>
 </root>

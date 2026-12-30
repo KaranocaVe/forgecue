@@ -181,6 +181,9 @@ public sealed record CabiAccount
     [JsonPropertyName("displayName")]
     public string? DisplayName { get; init; }
 
+    [JsonPropertyName("displayHandle")]
+    public string DisplayHandle { get; init; } = string.Empty;
+
     [JsonPropertyName("avatarUrl")]
     public string? AvatarUrl { get; init; }
 

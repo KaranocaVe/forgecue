@@ -120,7 +120,7 @@ public sealed partial class SettingsPage
                         badgeToggle.IsOn,
                         notifyToggle.IsOn,
                         string.IsNullOrWhiteSpace(minU) ? null : minU),
-                    ex => ShowInfo(InfoBarSeverity.Error, ex.Message));
+                    ex => ShowInfo(InfoBarSeverity.Error, _controller?.LocalizeException(ex) ?? ex.Message));
             }
 
             badgeToggle.Toggled += (_, _) => TriggerSaveAccountPolicy();
@@ -159,7 +159,7 @@ public sealed partial class SettingsPage
                     if (_controller is null) return;
                     await _controller.Client.SetPrimaryAccountAsync(captured.Id);
                     _controller.ReloadFromEngine();
-                }, ex => ShowInfo(InfoBarSeverity.Error, ex.Message));
+                }, ex => ShowInfo(InfoBarSeverity.Error, _controller?.LocalizeException(ex) ?? ex.Message));
                 actionPanel.Children.Add(setPrimaryBtn);
             }
 
@@ -170,7 +170,7 @@ public sealed partial class SettingsPage
                 await _controller.Client.RefreshAccountMetadataAsync(captured.Id);
                 _controller.ReloadFromEngine();
                 ShowInfo(InfoBarSeverity.Success, loc.Get("Settings_Msg_MetaRefreshed"));
-            }, ex => ShowInfo(InfoBarSeverity.Error, ex.Message));
+            }, ex => ShowInfo(InfoBarSeverity.Error, _controller?.LocalizeException(ex) ?? ex.Message));
             actionPanel.Children.Add(refreshMetaBtn);
 
             var resetPolicyBtn = new Button { Content = loc.Get("Action_ResetPolicy") };
@@ -179,7 +179,7 @@ public sealed partial class SettingsPage
                 if (_controller is null) return;
                 await _controller.Client.ResetAccountDeliveryPolicyAsync(captured.Id);
                 _controller.ReloadFromEngine();
-            }, ex => ShowInfo(InfoBarSeverity.Error, ex.Message));
+            }, ex => ShowInfo(InfoBarSeverity.Error, _controller?.LocalizeException(ex) ?? ex.Message));
             actionPanel.Children.Add(resetPolicyBtn);
 
             try
@@ -233,7 +233,7 @@ public sealed partial class SettingsPage
                     await _controller.Client.RemoveAccountAsync(captured.Id);
                     _controller.ReloadFromEngine();
                 }
-            }, ex => ShowInfo(InfoBarSeverity.Error, ex.Message));
+            }, ex => ShowInfo(InfoBarSeverity.Error, _controller?.LocalizeException(ex) ?? ex.Message));
             actionPanel.Children.Add(removeBtn);
 
             expander.Items.Add(new SettingsCard

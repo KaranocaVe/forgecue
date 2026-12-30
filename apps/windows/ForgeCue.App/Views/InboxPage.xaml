@@ -348,37 +348,40 @@
 
                                         <Grid
                                             Background="Transparent"
-                                            Opacity="{x:Bind RowOpacity}"
+                                            Opacity="{x:Bind RowOpacity, Mode=OneWay}"
                                             PointerEntered="ListRow_PointerEntered"
                                             PointerExited="ListRow_PointerExited"
                                             DataContextChanged="ListRow_DataContextChanged"
                                             Unloaded="ListRow_Unloaded">
                                             <Grid.ContextFlyout>
                                                 <MenuFlyout>
-                                                    <MenuFlyoutItem Text="{x:Bind OpenInBrowserLabel}" Click="ContextOpen_Click">
+                                                    <MenuFlyoutItem Text="{x:Bind OpenInBrowserLabel, Mode=OneWay}" Click="ContextOpen_Click">
                                                         <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8A7;" /></MenuFlyoutItem.Icon>
                                                     </MenuFlyoutItem>
-                                                    <MenuFlyoutItem Text="{x:Bind CopyLinkLabel}" Click="ContextCopyLink_Click">
+                                                    <MenuFlyoutItem Text="{x:Bind CopyLinkLabel, Mode=OneWay}" Click="ContextCopyLink_Click">
                                                         <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8C8;" /></MenuFlyoutItem.Icon>
                                                     </MenuFlyoutItem>
                                                     <MenuFlyoutSeparator />
-                                                    <MenuFlyoutItem Text="{x:Bind MarkReadLabel}" IsEnabled="{x:Bind Unread}" Click="ContextMarkRead_Click">
+                                                    <MenuFlyoutItem Text="{x:Bind MarkReadLabel, Mode=OneWay}" IsEnabled="{x:Bind CanMarkRead, Mode=OneWay}" Click="ContextMarkRead_Click">
                                                         <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE8C3;" /></MenuFlyoutItem.Icon>
                                                     </MenuFlyoutItem>
                                                     <MenuFlyoutItem
-                                                        Text="{x:Bind DoneActionLabel}"
-                                                        Icon="{x:Bind DoneMenuIcon}"
-                                                        Visibility="{x:Bind DoneVisibility}"
+                                                        Text="{x:Bind DoneActionLabel, Mode=OneWay}"
+                                                        Icon="{x:Bind DoneMenuIcon, Mode=OneWay}"
+                                                        Visibility="{x:Bind DoneVisibility, Mode=OneWay}"
+                                                        IsEnabled="{x:Bind CanMarkDone, Mode=OneWay}"
                                                         Click="ContextMarkDone_Click" />
                                                     <MenuFlyoutItem
-                                                        Text="{x:Bind ResolveLabel}"
-                                                        Visibility="{x:Bind ResolveVisibility}"
+                                                        Text="{x:Bind ResolveLabel, Mode=OneWay}"
+                                                        Visibility="{x:Bind ResolveVisibility, Mode=OneWay}"
+                                                        IsEnabled="{x:Bind CanResolve, Mode=OneWay}"
                                                         Click="ContextResolve_Click">
                                                         <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE930;" /></MenuFlyoutItem.Icon>
                                                     </MenuFlyoutItem>
                                                     <MenuFlyoutItem
-                                                        Text="{x:Bind UnsubscribeLabel}"
-                                                        Visibility="{x:Bind UnsubscribeVisibility}"
+                                                        Text="{x:Bind UnsubscribeLabel, Mode=OneWay}"
+                                                        Visibility="{x:Bind UnsubscribeVisibility, Mode=OneWay}"
+                                                        IsEnabled="{x:Bind CanUnsubscribe, Mode=OneWay}"
                                                         Click="ContextUnsubscribe_Click">
                                                         <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE7ED;" /></MenuFlyoutItem.Icon>
                                                     </MenuFlyoutItem>
@@ -400,17 +403,17 @@
                                                 <!-- Naked 16x16 Semantic Vector Icon (Dev Home Pattern) -->
                                                 <Grid Grid.Column="0" VerticalAlignment="Top" Margin="0,2,0,0">
                                                     <PathIcon
-                                                        Data="{x:Bind SubjectPathGeometry}"
-                                                        Visibility="{x:Bind UsePathIconVisibility}"
-                                                        Foreground="{x:Bind SubjectIconForeground}"
+                                                        Data="{x:Bind SubjectPathGeometry, Mode=OneWay}"
+                                                        Visibility="{x:Bind UsePathIconVisibility, Mode=OneWay}"
+                                                        Foreground="{x:Bind SubjectIconForeground, Mode=OneWay}"
                                                         Width="16"
                                                         Height="16"
                                                         HorizontalAlignment="Center"
                                                         VerticalAlignment="Center" />
                                                     <FontIcon
-                                                        Glyph="{x:Bind SubjectGlyph}"
-                                                        Visibility="{x:Bind UseFontIconVisibility}"
-                                                        Foreground="{x:Bind SubjectIconForeground}"
+                                                        Glyph="{x:Bind SubjectGlyph, Mode=OneWay}"
+                                                        Visibility="{x:Bind UseFontIconVisibility, Mode=OneWay}"
+                                                        Foreground="{x:Bind SubjectIconForeground, Mode=OneWay}"
                                                         FontSize="14"
                                                         HorizontalAlignment="Center"
                                                         VerticalAlignment="Center" />
@@ -426,13 +429,13 @@
                                                         </Grid.ColumnDefinitions>
                                                         <TextBlock
                                                             Grid.Column="0"
-                                                            Text="{x:Bind Title}"
-                                                            FontWeight="{x:Bind TitleFontWeight}"
+                                                            Text="{x:Bind Title, Mode=OneWay}"
+                                                            FontWeight="{x:Bind TitleFontWeight, Mode=OneWay}"
                                                             FontSize="13.5"
                                                             LineHeight="18.5"
-                                                            MaxLines="{x:Bind TitleMaxLines}"
+                                                            MaxLines="{x:Bind TitleMaxLines, Mode=OneWay}"
                                                             TextTrimming="CharacterEllipsis"
-                                                            TextWrapping="{x:Bind TitleTextWrapping}" />
+                                                            TextWrapping="{x:Bind TitleTextWrapping, Mode=OneWay}" />
                                                         <StackPanel
                                                             Grid.Column="1"
                                                             Orientation="Horizontal"
@@ -440,7 +443,7 @@
                                                             VerticalAlignment="Top"
                                                             Margin="0,2,0,0">
                                                             <TextBlock
-                                                                Text="{x:Bind RelativeTime}"
+                                                                Text="{x:Bind RelativeTime, Mode=OneWay}"
                                                                 Style="{StaticResource CaptionTextBlockStyle}"
                                                                 Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                                                 VerticalAlignment="Center" />
@@ -448,7 +451,7 @@
                                                                 Width="6"
                                                                 Height="6"
                                                                 Fill="{ThemeResource AccentFillColorDefaultBrush}"
-                                                                Visibility="{x:Bind UnreadVisibility}"
+                                                                Visibility="{x:Bind UnreadVisibility, Mode=OneWay}"
                                                                 VerticalAlignment="Center" />
                                                         </StackPanel>
                                                     </Grid>
@@ -462,42 +465,42 @@
 
                                                         <TextBlock
                                                             Grid.Column="0"
-                                                            Text="{x:Bind CompactListMetaLine}"
+                                                            Text="{x:Bind CompactListMetaLine, Mode=OneWay}"
                                                             Style="{StaticResource SingleLineSecondaryCaptionTextBlockStyle}"
                                                             VerticalAlignment="Center" />
 
                                                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
                                                             <!-- Inline Semantic Urgency Word (High / Urgent — ZERO yellow pill, NO dangling middot!) -->
                                                             <TextBlock
-                                                                Text="{x:Bind UrgencyBadge}"
+                                                                Text="{x:Bind UrgencyBadge, Mode=OneWay}"
                                                                 Style="{StaticResource CaptionTextBlockStyle}"
                                                                 FontWeight="SemiBold"
-                                                                Foreground="{x:Bind UrgencyForegroundBrush}"
+                                                                Foreground="{x:Bind UrgencyForegroundBrush, Mode=OneWay}"
                                                                 VerticalAlignment="Center"
-                                                                Visibility="{x:Bind UrgentBadgeVisibility}" />
+                                                                Visibility="{x:Bind UrgentBadgeVisibility, Mode=OneWay}" />
 
                                                             <!-- Inline CI Checks Micro-Status (middot shown STRICTLY between urgency and CI checks) -->
                                                             <StackPanel
                                                                 Orientation="Horizontal"
                                                                 Spacing="3"
                                                                 VerticalAlignment="Center"
-                                                                Visibility="{x:Bind ChecksMicroVisibility}">
+                                                                Visibility="{x:Bind ChecksMicroVisibility, Mode=OneWay}">
                                                                 <TextBlock
                                                                     Text="·"
                                                                     Style="{StaticResource CaptionTextBlockStyle}"
                                                                     Foreground="{ThemeResource TextFillColorTertiaryBrush}"
                                                                     VerticalAlignment="Center"
                                                                     Margin="0,0,2,0"
-                                                                    Visibility="{x:Bind UrgencyAndChecksSeparatorVisibility}" />
+                                                                    Visibility="{x:Bind UrgencyAndChecksSeparatorVisibility, Mode=OneWay}" />
                                                                 <FontIcon
-                                                                    Glyph="{x:Bind ChecksMicroGlyph}"
+                                                                    Glyph="{x:Bind ChecksMicroGlyph, Mode=OneWay}"
                                                                     FontSize="12"
-                                                                    Foreground="{x:Bind ChecksForegroundBrush}"
+                                                                    Foreground="{x:Bind ChecksForegroundBrush, Mode=OneWay}"
                                                                     VerticalAlignment="Center" />
                                                                 <TextBlock
-                                                                    Text="{x:Bind ChecksMicroText}"
+                                                                    Text="{x:Bind ChecksMicroText, Mode=OneWay}"
                                                                     Style="{StaticResource CaptionTextBlockStyle}"
-                                                                    Foreground="{x:Bind ChecksForegroundBrush}"
+                                                                    Foreground="{x:Bind ChecksForegroundBrush, Mode=OneWay}"
                                                                     VerticalAlignment="Center" />
                                                             </StackPanel>
                                                         </StackPanel>
@@ -525,11 +528,11 @@
                                                             CornerRadius="4"
                                                             Background="Transparent"
                                                             BorderThickness="0"
-                                                            IsEnabled="{x:Bind Unread}"
+                                                            IsEnabled="{x:Bind CanMarkRead, Mode=OneWay}"
                                                             Tag="{x:Bind}"
                                                             Click="RowQuickMarkRead_Click"
-                                                            ToolTipService.ToolTip="{x:Bind MarkReadLabel}"
-                                                            AutomationProperties.Name="{x:Bind MarkReadLabel}">
+                                                            ToolTipService.ToolTip="{x:Bind MarkReadLabel, Mode=OneWay}"
+                                                            AutomationProperties.Name="{x:Bind MarkReadLabel, Mode=OneWay}">
                                                             <FontIcon Glyph="&#xE8C3;" FontSize="12" />
                                                         </Button>
                                                         <Button
@@ -539,18 +542,19 @@
                                                             CornerRadius="4"
                                                             Background="Transparent"
                                                             BorderThickness="0"
-                                                            Visibility="{x:Bind DoneVisibility}"
+                                                            Visibility="{x:Bind DoneVisibility, Mode=OneWay}"
+                                                            IsEnabled="{x:Bind CanMarkDone, Mode=OneWay}"
                                                             Tag="{x:Bind}"
                                                             Click="RowQuickMarkDone_Click"
-                                                            ToolTipService.ToolTip="{x:Bind DoneActionLabel}"
-                                                            AutomationProperties.Name="{x:Bind DoneActionLabel}">
+                                                            ToolTipService.ToolTip="{x:Bind DoneActionLabel, Mode=OneWay}"
+                                                            AutomationProperties.Name="{x:Bind DoneActionLabel, Mode=OneWay}">
                                                             <Grid>
-                                                                <Viewbox Width="13" Height="13" Visibility="{x:Bind UseDonePathIconVisibility}">
-                                                                    <PathIcon Data="{x:Bind DonePathGeometry}" Width="16" Height="16" />
+                                                                <Viewbox Width="13" Height="13" Visibility="{x:Bind UseDonePathIconVisibility, Mode=OneWay}">
+                                                                    <PathIcon Data="{x:Bind DonePathGeometry, Mode=OneWay}" Width="16" Height="16" />
                                                                 </Viewbox>
                                                                 <FontIcon
-                                                                    Glyph="{x:Bind DoneActionGlyph}"
-                                                                    Visibility="{x:Bind UseDoneFontIconVisibility}"
+                                                                    Glyph="{x:Bind DoneActionGlyph, Mode=OneWay}"
+                                                                    Visibility="{x:Bind UseDoneFontIconVisibility, Mode=OneWay}"
                                                                     FontSize="12" />
                                                             </Grid>
                                                         </Button>
@@ -563,8 +567,8 @@
                                                             BorderThickness="0"
                                                             Tag="{x:Bind}"
                                                             Click="RowQuickOpen_Click"
-                                                            ToolTipService.ToolTip="{x:Bind OpenInBrowserLabel}"
-                                                            AutomationProperties.Name="{x:Bind OpenInBrowserLabel}">
+                                                            ToolTipService.ToolTip="{x:Bind OpenInBrowserLabel, Mode=OneWay}"
+                                                            AutomationProperties.Name="{x:Bind OpenInBrowserLabel, Mode=OneWay}">
                                                             <FontIcon Glyph="&#xE8A7;" FontSize="12" />
                                                         </Button>
                                                     </StackPanel>

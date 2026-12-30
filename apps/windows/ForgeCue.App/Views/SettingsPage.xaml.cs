@@ -5,9 +5,7 @@ using ForgeCue.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
-using Windows.UI;
 
 namespace ForgeCue.App.Views;
 
@@ -23,8 +21,6 @@ public sealed partial class SettingsPage : Page
     private string? _lastAccountsSignature;
     private string? _lastIncludeTokensSignature;
     private string? _lastExcludeTokensSignature;
-    private bool _requestedDarkDimmed;
-    private bool _darkDimmedApplied;
     private bool? _isTwoByTwoThemeGrid;
 
     public event Action? AddAccountRequested;
@@ -33,19 +29,14 @@ public sealed partial class SettingsPage : Page
     public SettingsPage()
     {
         InitializeComponent();
+        ThemePaletteManager.AttachSettingsSurface(this);
         Loaded += (_, _) => UpdateResponsiveLayout();
         SizeChanged += SettingsPage_SizeChanged;
-        ActualThemeChanged += SettingsPage_ActualThemeChanged;
     }
 
     private void SettingsPage_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         UpdateResponsiveLayout();
-    }
-
-    private void SettingsPage_ActualThemeChanged(FrameworkElement sender, object args)
-    {
-        ApplyDarkDimmedSurface(_requestedDarkDimmed, forceThemeReeval: false);
     }
 
     private void UpdateResponsiveLayout()
@@ -103,52 +94,6 @@ public sealed partial class SettingsPage : Page
     public void BindOwnerWindow(nint hwnd)
     {
         _ownerHwnd = hwnd;
-    }
-
-    public void ApplyDarkDimmedSurface(bool isDarkDimmed, bool forceThemeReeval = true)
-    {
-        _requestedDarkDimmed = isDarkDimmed;
-        bool effectiveDimmed = isDarkDimmed && !FluentIconHelper.IsHighContrast();
-        if (effectiveDimmed == _darkDimmedApplied)
-        {
-            return;
-        }
-
-        _darkDimmedApplied = effectiveDimmed;
-        if (effectiveDimmed)
-        {
-            foreach ((string key, Color color) in FluentIconHelper.DarkDimmedSurfaceResources)
-            {
-                Resources[key] = new SolidColorBrush(color);
-            }
-            // Expanded SettingsExpander ToggleButton falls back to ToggleButtonBackground in Checked state.
-            Resources["ToggleButtonBackground"] = new SolidColorBrush(Color.FromArgb(255, 0x2D, 0x33, 0x3B));
-            Resources["ToggleButtonBackgroundPointerOver"] = new SolidColorBrush(Color.FromArgb(255, 0x32, 0x39, 0x42));
-            Resources["ToggleButtonBackgroundPressed"] = new SolidColorBrush(Color.FromArgb(255, 0x28, 0x2E, 0x36));
-            Resources["ToggleButtonBackgroundChecked"] = new SolidColorBrush(Color.FromArgb(255, 0x2D, 0x33, 0x3B));
-            Resources["ToggleButtonBackgroundCheckedPointerOver"] = new SolidColorBrush(Color.FromArgb(255, 0x32, 0x39, 0x42));
-            Resources["ToggleButtonBackgroundCheckedPressed"] = new SolidColorBrush(Color.FromArgb(255, 0x28, 0x2E, 0x36));
-        }
-        else
-        {
-            foreach ((string key, _) in FluentIconHelper.DarkDimmedSurfaceResources)
-            {
-                Resources.Remove(key);
-            }
-            Resources.Remove("ToggleButtonBackground");
-            Resources.Remove("ToggleButtonBackgroundPointerOver");
-            Resources.Remove("ToggleButtonBackgroundPressed");
-            Resources.Remove("ToggleButtonBackgroundChecked");
-            Resources.Remove("ToggleButtonBackgroundCheckedPointerOver");
-            Resources.Remove("ToggleButtonBackgroundCheckedPressed");
-        }
-
-        if (forceThemeReeval && ActualTheme == ElementTheme.Dark)
-        {
-            ElementTheme prior = RequestedTheme;
-            RequestedTheme = ElementTheme.Light;
-            RequestedTheme = prior;
-        }
     }
 
     public void BindController(AppStateController controller)
@@ -442,7 +387,7 @@ public sealed partial class SettingsPage : Page
         }
         catch
         {
-            AboutCoreVersionText.Text = "v0.7.0";
+            AboutCoreVersionText.Text = "v0.8.0";
         }
 
         SecWinNotifText.Text = loc.Get("Settings_Sec_WinNotif");
@@ -707,7 +652,7 @@ public sealed partial class SettingsPage : Page
         }, ex =>
         {
             PopulateAll(forceRebuild: false);
-            ShowInfo(InfoBarSeverity.Error, ex.Message);
+            ShowInfo(InfoBarSeverity.Error, controller.LocalizeException(ex));
         });
     }
 

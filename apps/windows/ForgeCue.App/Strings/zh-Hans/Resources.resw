@@ -527,4 +527,30 @@
   <data name="Settings_ImportGitify_Placeholder" xml:space="preserve"><value>C:\路径\gitify-config.json</value></data>
   <data name="Settings_ReadOnlyConfigTitle" xml:space="preserve"><value>配置文件为只读状态</value></data>
   <data name="Settings_ReadOnlyConfigMessage" xml:space="preserve"><value>当 config.json 为只读或使用更新的架构版本时无法修改设置。请前往「高级」使用重新加载或重置配置文件以恢复。</value></data>
+  <data name="Confirm_MarkAllDoneTitle" xml:space="preserve"><value>将全部通知标为已完成？</value></data>
+  <data name="Confirm_MarkAllDoneBody" xml:space="preserve"><value>将归档或消除所有支持安全完成语义的来源中的符合条件通知。Gotify 等破坏性删除来源不会受影响。</value></data>
+  <data name="Time_WeeksAgo" xml:space="preserve"><value>{0}周前</value></data>
+  <data name="Time_MonthsAgo" xml:space="preserve"><value>{0}个月前</value></data>
+  <data name="Time_YearsAgo" xml:space="preserve"><value>{0}年前</value></data>
+  <data name="Error_BadCredentials" xml:space="preserve"><value>身份验证失败。请在“设置”中检查或刷新您的令牌。</value></data>
+  <data name="Error_MissingScopes" xml:space="preserve"><value>您的令牌缺少所需的 API 权限范围。请在“设置”中更新权限。</value></data>
+  <data name="Error_SsoRequired" xml:space="preserve"><value>同步此账号前需要完成 SAML SSO 授权。</value></data>
+  <data name="Error_IpAllowlist" xml:space="preserve"><value>访问被组织的 IP 白名单阻止。</value></data>
+  <data name="Error_ActionForbidden" xml:space="preserve"><value>由于权限不足，远程服务拒绝了此操作。</value></data>
+  <data name="Error_RateLimited" xml:space="preserve"><value>已达到 API 速率限制。冷却结束后将自动恢复同步。</value></data>
+  <data name="Error_RateLimitedRetry" xml:space="preserve"><value>已达到 API 速率限制，请在 {0} 秒后重试。</value></data>
+  <data name="Error_Network" xml:space="preserve"><value>连接远程服务时发生网络错误。请检查网络连接后重试。</value></data>
+  <data name="Error_Offline" xml:space="preserve"><value>当前处于离线状态。网络恢复后 ForgeCue 将自动同步。</value></data>
+  <data name="Error_Timeout" xml:space="preserve"><value>等待远程服务响应超时。</value></data>
+  <data name="Error_ServerError" xml:space="preserve"><value>远程服务返回服务器错误，请稍后重试。</value></data>
+  <data name="Error_NotFound" xml:space="preserve"><value>找不到请求的通知或资源。</value></data>
+  <data name="Error_Validation" xml:space="preserve"><value>输入或配置值无效，请检查后重试。</value></data>
+  <data name="Error_Storage" xml:space="preserve"><value>保存通知状态时发生本地存储错误。</value></data>
+  <data name="Error_CredentialStore" xml:space="preserve"><value>Windows 凭据管理器不可用。请检查当前 Windows 会话后重试。</value></data>
+  <data name="Error_Config" xml:space="preserve"><value>配置文件无效或无法读取。</value></data>
+  <data name="Error_ConfigReadOnly" xml:space="preserve"><value>配置文件为只读状态，无法修改。</value></data>
+  <data name="Error_NotRunning" xml:space="preserve"><value>同步引擎尚未运行，请稍候再试。</value></data>
+  <data name="Error_Cancelled" xml:space="preserve"><value>操作已取消。</value></data>
+  <data name="Error_Unsupported" xml:space="preserve"><value>所选来源不支持此操作。</value></data>
+  <data name="Error_Unknown" xml:space="preserve"><value>发生了意外错误。</value></data>
 </root>

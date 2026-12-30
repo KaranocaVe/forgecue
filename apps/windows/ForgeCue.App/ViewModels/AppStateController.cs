@@ -15,6 +15,8 @@ namespace ForgeCue.App.ViewModels;
 public sealed class AppStateController : IAsyncDisposable
 {
     private readonly DispatcherQueue _dispatcher;
+    private readonly DispatcherQueueTimer _relativeTimeTimer;
+    private readonly HashSet<string> _inFlightNotificationKeys = new(StringComparer.Ordinal);
     private ForgeCueSubscriptionHandle? _subscription;
     private Dictionary<string, CabiProviderDescriptor> _providersById = new(StringComparer.OrdinalIgnoreCase);
     private string? _lastConfigSignature;
@@ -60,6 +62,8 @@ public sealed class AppStateController : IAsyncDisposable
     public event Action<IReadOnlyList<CabiNotification>>? NewNotificationsArrived;
     public event Action<IReadOnlyList<string>, bool>? NotificationsCleared;
     public event Action<string>? StatusMessagePublished;
+    public event Action<long>? RelativeTimeTicked;
+    public event Action<string, bool>? InFlightStateChanged;
 
     public AppStateController(
         ForgeCueClient client,
@@ -69,6 +73,54 @@ public sealed class AppStateController : IAsyncDisposable
         Client = client;
         Loc = loc;
         _dispatcher = dispatcher;
+        _relativeTimeTimer = _dispatcher.CreateTimer();
+        _relativeTimeTimer.Interval = TimeSpan.FromSeconds(60);
+        _relativeTimeTimer.IsRepeating = true;
+        _relativeTimeTimer.Tick += OnRelativeTimeTimerTick;
+    }
+
+    public bool IsNotificationInFlight(string compositeKey)
+    {
+        return !string.IsNullOrEmpty(compositeKey) && _inFlightNotificationKeys.Contains(compositeKey);
+    }
+
+    private bool TryBeginInFlight(string compositeKey)
+    {
+        if (string.IsNullOrEmpty(compositeKey) || !_inFlightNotificationKeys.Add(compositeKey))
+        {
+            return false;
+        }
+
+        InFlightStateChanged?.Invoke(compositeKey, true);
+        return true;
+    }
+
+    private void EndInFlight(string compositeKey)
+    {
+        if (!string.IsNullOrEmpty(compositeKey) && _inFlightNotificationKeys.Remove(compositeKey))
+        {
+            InFlightStateChanged?.Invoke(compositeKey, false);
+        }
+    }
+
+    private void OnRelativeTimeTimerTick(DispatcherQueueTimer sender, object args)
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        RelativeTimeTicked?.Invoke(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+    }
+
+    public string LocalizeError(CabiErrorInfo error)
+    {
+        return ErrorKindLocalization.FormatLocalizedError(error, Loc.Get, Loc.Format);
+    }
+
+    public string LocalizeException(Exception ex)
+    {
+        return ErrorKindLocalization.FormatLocalizedException(ex, Loc.Get, Loc.Format);
     }
 
     public string GetProviderDisplayName(string? forge)
@@ -119,6 +171,7 @@ public sealed class AppStateController : IAsyncDisposable
 
         Snapshot = _subscription.InitialSnapshot;
         RefreshDerivedReads();
+        _relativeTimeTimer.Start();
         StateChanged?.Invoke();
     }
 
@@ -163,6 +216,20 @@ public sealed class AppStateController : IAsyncDisposable
     {
         if (_disposed || string.IsNullOrWhiteSpace(message)) return;
         LastBannerError = message;
+        StateChanged?.Invoke();
+    }
+
+    public void ReportError(CabiErrorInfo error)
+    {
+        if (_disposed || error is null) return;
+        LastBannerError = LocalizeError(error);
+        StateChanged?.Invoke();
+    }
+
+    public void ReportException(Exception ex)
+    {
+        if (_disposed || ex is null) return;
+        LastBannerError = LocalizeException(ex);
         StateChanged?.Invoke();
     }
 
@@ -238,7 +305,8 @@ public sealed class AppStateController : IAsyncDisposable
     {
         try
         {
-            FacetCounts = Client.GetFacetCounts();
+            bool? unreadOnly = (!ShowRead && !Config.Settings.DelayNotificationState) ? true : null;
+            FacetCounts = Client.GetFacetCountsFiltered(unreadOnly);
             Containers = Client.GetContainerSummaries();
         }
         catch
@@ -261,7 +329,7 @@ public sealed class AppStateController : IAsyncDisposable
 
             if (string.Equals(ev.Type, "actionFailed", StringComparison.Ordinal) && ev.Failure is not null)
             {
-                LastBannerError = ev.Failure.Error.Message;
+                LastBannerError = LocalizeError(ev.Failure.Error);
             }
 
             if (string.Equals(ev.Type, "configChanged", StringComparison.Ordinal))
@@ -357,7 +425,7 @@ public sealed class AppStateController : IAsyncDisposable
         {
             AsyncHelper.SafeFireAndForget(
                 () => PatchConfigAsync(new { ui = new { groupBy } }),
-                ex => ReportError(ex.Message));
+                ReportException);
             return;
         }
 
@@ -373,6 +441,7 @@ public sealed class AppStateController : IAsyncDisposable
     public void SetShowRead(bool showRead)
     {
         ShowRead = showRead;
+        RefreshDerivedReads();
         StateChanged?.Invoke();
     }
 
@@ -392,10 +461,8 @@ public sealed class AppStateController : IAsyncDisposable
         return map;
     }
 
-    public List<NotificationGroupViewModel> QueryCurrentGroups(bool? isDarkOverride = null)
+    public List<CabiNotificationGroup> QueryCurrentRawGroups()
     {
-        bool dark = isDarkOverride ?? IsDarkTheme;
-        bool wrapTitle = Config.Ui.WrapNotificationTitle;
         var query = new CabiQueryParams
         {
             SearchQuery = string.IsNullOrWhiteSpace(SearchQuery) ? null : SearchQuery.Trim(),
@@ -410,9 +477,17 @@ public sealed class AppStateController : IAsyncDisposable
             ApplyAccountFilter = true,
         };
 
-        List<CabiNotificationGroup> rawGroups = Client.QueryGroups(query);
+        return Client.QueryGroups(query);
+    }
+
+    public List<NotificationGroupViewModel> QueryCurrentGroups(bool? isDarkOverride = null)
+    {
+        bool dark = isDarkOverride ?? IsDarkTheme;
+        bool wrapTitle = Config.Ui.WrapNotificationTitle;
+        List<CabiNotificationGroup> rawGroups = QueryCurrentRawGroups();
         IReadOnlyDictionary<string, CabiAccount> accounts = AccountsById();
         bool stickyHeaders = Config.Ui.StickyRepositoryHeaders;
+        long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         return rawGroups.Select(g => new NotificationGroupViewModel(
             g,
             accounts,
@@ -421,7 +496,9 @@ public sealed class AppStateController : IAsyncDisposable
             dark,
             wrapTitle,
             IsDarkDimmed,
-            stickyHeaders)).ToList();
+            stickyHeaders,
+            IsNotificationInFlight,
+            nowMs)).ToList();
     }
 
     public (List<TrayProviderGroupViewModel> Groups, int RemainingCount) QueryGroupsForFlyout(
@@ -487,7 +564,8 @@ public sealed class AppStateController : IAsyncDisposable
                 dark,
                 activeGroupBy: null,
                 showTrayUnreadDot: isAllTab,
-                providerDisplayName: GetProviderDisplayName(n.Forge))).ToList();
+                providerDisplayName: GetProviderDisplayName(n.Forge),
+                isInFlight: IsNotificationInFlight(n.CompositeKey))).ToList();
 
             result.Add(new TrayProviderGroupViewModel(forge, providerName, iconPathData, vms));
         }
@@ -542,26 +620,35 @@ public sealed class AppStateController : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            LastBannerError = ex.Message;
+            LastBannerError = LocalizeException(ex);
             StateChanged?.Invoke();
         }
     }
 
     public async Task MarkAsReadAsync(NotificationItemViewModel item)
     {
+        if (!item.CanMarkRead || !TryBeginInFlight(item.CompositeKey))
+        {
+            return;
+        }
+
         try
         {
             CabiBulkActionReport report = await Client.MarkAsReadAsync(item.AccountId, [item.Id]);
             if (report.FirstError is not null)
             {
-                LastBannerError = report.FirstError.Message;
+                LastBannerError = LocalizeError(report.FirstError);
             }
             RefreshSnapshotOnly();
         }
         catch (Exception ex)
         {
-            LastBannerError = ex.Message;
+            LastBannerError = LocalizeException(ex);
             StateChanged?.Invoke();
+        }
+        finally
+        {
+            EndInFlight(item.CompositeKey);
         }
     }
 
@@ -569,59 +656,75 @@ public sealed class AppStateController : IAsyncDisposable
         NotificationItemViewModel item,
         Func<Task<bool>>? confirmDestructiveAsync = null)
     {
-        if (!item.SupportsDone)
+        if (!item.CanMarkDone || !TryBeginInFlight(item.CompositeKey))
         {
             return false;
         }
 
-        if (item.IsDestructiveDone)
-        {
-            if (confirmDestructiveAsync is null || !await confirmDestructiveAsync())
-            {
-                return false;
-            }
-        }
-
         try
         {
+            if (item.IsDestructiveDone)
+            {
+                if (confirmDestructiveAsync is null || !await confirmDestructiveAsync())
+                {
+                    return false;
+                }
+            }
+
             CabiBulkActionReport report = await Client.MarkAsDoneAsync(item.AccountId, [item.Id]);
             if (report.FirstError is not null)
             {
-                LastBannerError = report.FirstError.Message;
+                LastBannerError = LocalizeError(report.FirstError);
             }
             RefreshSnapshotOnly();
             return report.FailedIds.Count == 0;
         }
         catch (Exception ex)
         {
-            LastBannerError = ex.Message;
+            LastBannerError = LocalizeException(ex);
             StateChanged?.Invoke();
             return false;
+        }
+        finally
+        {
+            EndInFlight(item.CompositeKey);
         }
     }
 
     public async Task ResolveNotificationAsync(NotificationItemViewModel item)
     {
-        if (!item.SupportsResolve) return;
+        if (!item.CanResolve || !TryBeginInFlight(item.CompositeKey))
+        {
+            return;
+        }
+
         try
         {
             CabiBulkActionReport report = await Client.ResolveNotificationsAsync(item.AccountId, [item.Id]);
             if (report.FirstError is not null)
             {
-                LastBannerError = report.FirstError.Message;
+                LastBannerError = LocalizeError(report.FirstError);
             }
             RefreshSnapshotOnly();
         }
         catch (Exception ex)
         {
-            LastBannerError = ex.Message;
+            LastBannerError = LocalizeException(ex);
             StateChanged?.Invoke();
+        }
+        finally
+        {
+            EndInFlight(item.CompositeKey);
         }
     }
 
     public async Task UnsubscribeAsync(NotificationItemViewModel item)
     {
-        if (!item.SupportsUnsubscribe) return;
+        if (!item.CanUnsubscribe || !TryBeginInFlight(item.CompositeKey))
+        {
+            return;
+        }
+
         try
         {
             await Client.UnsubscribeAsync(item.AccountId, item.Id);
@@ -629,8 +732,12 @@ public sealed class AppStateController : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            LastBannerError = ex.Message;
+            LastBannerError = LocalizeException(ex);
             StateChanged?.Invoke();
+        }
+        finally
+        {
+            EndInFlight(item.CompositeKey);
         }
     }
 
@@ -644,7 +751,7 @@ public sealed class AppStateController : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            LastBannerError = ex.Message;
+            LastBannerError = LocalizeException(ex);
             StateChanged?.Invoke();
         }
     }
@@ -662,7 +769,7 @@ public sealed class AppStateController : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            LastBannerError = ex.Message;
+            LastBannerError = LocalizeException(ex);
             StateChanged?.Invoke();
             return false;
         }
@@ -680,13 +787,13 @@ public sealed class AppStateController : IAsyncDisposable
             CabiBulkActionReport report = await Client.MarkRepositoryAsync(group.AccountId, group.RawGroupTitle, asDone);
             if (report.FirstError is not null)
             {
-                LastBannerError = report.FirstError.Message;
+                LastBannerError = LocalizeError(report.FirstError);
             }
             RefreshSnapshotOnly();
         }
         catch (Exception ex)
         {
-            LastBannerError = ex.Message;
+            LastBannerError = LocalizeException(ex);
             StateChanged?.Invoke();
         }
     }
@@ -698,13 +805,13 @@ public sealed class AppStateController : IAsyncDisposable
             CabiBulkActionReport report = await Client.MarkAllAsync(asDone);
             if (report.FirstError is not null)
             {
-                LastBannerError = report.FirstError.Message;
+                LastBannerError = LocalizeError(report.FirstError);
             }
             RefreshSnapshotOnly();
         }
         catch (Exception ex)
         {
-            LastBannerError = ex.Message;
+            LastBannerError = LocalizeException(ex);
             StateChanged?.Invoke();
         }
     }
@@ -757,6 +864,16 @@ public sealed class AppStateController : IAsyncDisposable
     {
         if (_disposed) return;
         _disposed = true;
+
+        try
+        {
+            _relativeTimeTimer.Stop();
+            _relativeTimeTimer.Tick -= OnRelativeTimeTimerTick;
+        }
+        catch
+        {
+            // Ignore timer teardown errors if dispatcher already shut down.
+        }
 
         ForgeCueSubscriptionHandle? sub = _subscription;
         _subscription = null;

@@ -221,21 +221,21 @@ public static partial class FluentIconHelper
         return forge switch
         {
             "github" => isDark
-                ? (new SolidColorBrush(Color.FromArgb(255, 0xF0, 0xF6, 0xFC)), new SolidColorBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF)))
-                : (new SolidColorBrush(Color.FromArgb(255, 0x24, 0x29, 0x2F)), new SolidColorBrush(Color.FromArgb(0x14, 0x00, 0x00, 0x00))),
+                ? (ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0xF0, 0xF6, 0xFC)), ThemePaletteManager.GetCachedBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF)))
+                : (ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0x24, 0x29, 0x2F)), ThemePaletteManager.GetCachedBrush(Color.FromArgb(0x14, 0x00, 0x00, 0x00))),
             "gitlab" => isDark
-                ? (new SolidColorBrush(Color.FromArgb(255, 0xFF, 0xA0, 0x7A)), new SolidColorBrush(Color.FromArgb(0x2C, 0xE2, 0x43, 0x29)))
-                : (new SolidColorBrush(Color.FromArgb(255, 0xC4, 0x4D, 0x12)), new SolidColorBrush(Color.FromArgb(0x1C, 0xE2, 0x43, 0x29))),
+                ? (ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0xFF, 0xA0, 0x7A)), ThemePaletteManager.GetCachedBrush(Color.FromArgb(0x2C, 0xE2, 0x43, 0x29)))
+                : (ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0xC4, 0x4D, 0x12)), ThemePaletteManager.GetCachedBrush(Color.FromArgb(0x1C, 0xE2, 0x43, 0x29))),
             "gitea" or "forgejo" => SemanticSuccess(isDark),
             "bitbucket" or "bitbucket_dc" or "bitbucket_data_center" => SemanticAttention(isDark),
             "gitee" => SemanticCritical(isDark),
             "gitcode" or "ntfy" => isDark
-                ? (new SolidColorBrush(Color.FromArgb(255, 0x5C, 0xD6, 0xDF)), new SolidColorBrush(Color.FromArgb(0x26, 0x5C, 0xD6, 0xDF)))
-                : (new SolidColorBrush(Color.FromArgb(255, 0x0E, 0x6F, 0x78)), new SolidColorBrush(Color.FromArgb(0x18, 0x0E, 0x6F, 0x78))),
+                ? (ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0x5C, 0xD6, 0xDF)), ThemePaletteManager.GetCachedBrush(Color.FromArgb(0x26, 0x5C, 0xD6, 0xDF)))
+                : (ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0x0E, 0x6F, 0x78)), ThemePaletteManager.GetCachedBrush(Color.FromArgb(0x18, 0x0E, 0x6F, 0x78))),
             "huggingface" => SemanticCaution(isDark),
             "gerrit" => isDark
-                ? (new SolidColorBrush(Color.FromArgb(255, 0xA4, 0xB0, 0xFF)), new SolidColorBrush(Color.FromArgb(0x28, 0x4B, 0x56, 0xB2)))
-                : (new SolidColorBrush(Color.FromArgb(255, 0x4B, 0x56, 0xB2)), new SolidColorBrush(Color.FromArgb(0x18, 0x4B, 0x56, 0xB2))),
+                ? (ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0xA4, 0xB0, 0xFF)), ThemePaletteManager.GetCachedBrush(Color.FromArgb(0x28, 0x4B, 0x56, 0xB2)))
+                : (ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0x4B, 0x56, 0xB2)), ThemePaletteManager.GetCachedBrush(Color.FromArgb(0x18, 0x4B, 0x56, 0xB2))),
             "linear" => SemanticMerged(isDark),
             "discourse" => SemanticSuccess(isDark),
             "sentry" => SemanticCritical(isDark),
@@ -352,24 +352,22 @@ public static partial class FluentIconHelper
         return (MailInbox16, string.Empty, defFg, defBg);
     }
 
-    public static (SolidColorBrush Foreground, SolidColorBrush Background) ResolveStateVisual(string? state, bool isDark)
+    /// <summary>
+    /// Maps a canonical Bridge 0.8.0 semantic tone slug (<c>"neutral"</c>, <c>"accent"</c>,
+    /// <c>"positive"</c>, <c>"warning"</c>, <c>"critical"</c>, <c>"merged"</c>) to cached
+    /// theme-appropriate Fluent 2 foreground &amp; background brushes.
+    /// </summary>
+    public static (SolidColorBrush Foreground, SolidColorBrush Background) ResolveSemanticTone(
+        string? tone,
+        bool isDark)
     {
-        return (state ?? string.Empty).ToLowerInvariant() switch
+        return (tone ?? string.Empty).Trim().ToLowerInvariant() switch
         {
-            "open" or "reopened" or "success" or "passing" or "resolved" or "answered" => SemanticSuccess(isDark),
-            "merged" or "completed" => SemanticMerged(isDark),
-            "failure" or "failed" or "unresolved" or "action_required" or "timed_out" or "cancelled" => SemanticCritical(isDark),
-            "in_progress" or "merge_queue" or "pending" or "queued" or "requested" or "waiting" => SemanticAttention(isDark),
-            _ => SemanticNeutral(isDark),
-        };
-    }
-
-    public static (SolidColorBrush Foreground, SolidColorBrush Background) ResolveUrgencyVisual(string? urgency, bool isDark)
-    {
-        return (urgency ?? string.Empty).ToLowerInvariant() switch
-        {
-            "urgent" => SemanticCritical(isDark),
-            "high" => SemanticCaution(isDark),
+            "positive" => SemanticSuccess(isDark),
+            "warning" => SemanticCaution(isDark),
+            "critical" => SemanticCritical(isDark),
+            "accent" => SemanticAttention(isDark),
+            "merged" => SemanticMerged(isDark),
             _ => SemanticNeutral(isDark),
         };
     }
@@ -378,14 +376,25 @@ public static partial class FluentIconHelper
         string? state,
         bool isDark)
     {
-        return (state ?? "pending").ToLowerInvariant() switch
+        string normalized = (state ?? "pending").ToLowerInvariant();
+        string glyph = normalized switch
         {
-            "approved" => (GlyphStatusCheck, SemanticSuccess(isDark).Foreground, SemanticSuccess(isDark).Background),
-            "changes_requested" => (GlyphWarning, SemanticCritical(isDark).Foreground, SemanticCritical(isDark).Background),
-            "commented" => (GlyphComment, SemanticAttention(isDark).Foreground, SemanticAttention(isDark).Background),
-            "dismissed" => (GlyphHide, SemanticNeutral(isDark).Foreground, SemanticNeutral(isDark).Background),
-            _ => (GlyphClock, SemanticNeutral(isDark).Foreground, SemanticNeutral(isDark).Background),
+            "approved" => GlyphStatusCheck,
+            "changes_requested" => GlyphWarning,
+            "commented" => GlyphComment,
+            "dismissed" => GlyphHide,
+            _ => GlyphClock,
         };
+
+        (SolidColorBrush fg, SolidColorBrush bg) = normalized switch
+        {
+            "approved" or "changes_requested" or "review_required" =>
+                ResolveSemanticTone(SafeSemanticTone("review_decision", normalized), isDark),
+            "commented" => SemanticAttention(isDark),
+            _ => SemanticNeutral(isDark),
+        };
+
+        return (glyph, fg, bg);
     }
 
     public static (string Glyph, SolidColorBrush Foreground, SolidColorBrush Background) ResolveChecksVisual(
@@ -393,52 +402,36 @@ public static partial class FluentIconHelper
         uint checksFailed,
         bool isDark)
     {
-        return InboxPresentationFormatter.ClassifyCheckStatus(checksStatus, checksFailed) switch
+        string bucket = InboxPresentationFormatter.ClassifyCheckStatus(checksStatus, checksFailed);
+        string glyph = bucket switch
         {
-            "failure" => (GlyphStatusError, SemanticCritical(isDark).Foreground, SemanticCritical(isDark).Background),
-            "success" => (GlyphStatusCheck, SemanticSuccess(isDark).Foreground, SemanticSuccess(isDark).Background),
-            _ => (GlyphStatusSync, SemanticAttention(isDark).Foreground, SemanticAttention(isDark).Background),
+            "failure" => GlyphStatusError,
+            "success" => GlyphStatusCheck,
+            _ => GlyphStatusSync,
         };
+        (SolidColorBrush fg, SolidColorBrush bg) = bucket switch
+        {
+            "failure" => ResolveSemanticTone(SafeSemanticTone("check_status", "failure"), isDark),
+            "success" => ResolveSemanticTone(SafeSemanticTone("check_status", "success"), isDark),
+            _ => SemanticAttention(isDark),
+        };
+        return (glyph, fg, bg);
+    }
+
+    private static string SafeSemanticTone(string kind, string value, string? subjectType = null)
+    {
+        try
+        {
+            return ForgeCueClient.SemanticTone(kind, value, subjectType);
+        }
+        catch
+        {
+            return "neutral";
+        }
     }
 
     /// <summary>
-    /// Cohesive GitHub Dark Dimmed surface palette overrides shared across <see cref="MainWindow"/>,
-    /// <see cref="Views.SettingsPage"/>, <see cref="Views.TrayFlyoutWindow"/>, and modal dialogs.
-    /// Includes CommunityToolkit <c>SettingsCard</c> / <c>SettingsExpander</c> and WinUI <c>Expander</c> keys.
-    /// </summary>
-    public static readonly (string Key, Color Color)[] DarkDimmedSurfaceResources =
-    [
-        ("CardBackgroundFillColorDefaultBrush", Color.FromArgb(255, 0x2D, 0x33, 0x3B)),
-        ("CardBackgroundFillColorSecondaryBrush", Color.FromArgb(255, 0x26, 0x2C, 0x34)),
-        ("CardStrokeColorDefaultBrush", Color.FromArgb(255, 0x44, 0x4C, 0x56)),
-        ("LayerFillColorDefaultBrush", Color.FromArgb(0xD8, 0x22, 0x27, 0x2E)),
-        ("DividerStrokeColorDefaultBrush", Color.FromArgb(255, 0x37, 0x3E, 0x47)),
-        ("SolidBackgroundFillColorSecondaryBrush", Color.FromArgb(255, 0x2D, 0x33, 0x3B)),
-        ("SettingsCardBackground", Color.FromArgb(255, 0x2D, 0x33, 0x3B)),
-        ("SettingsCardBackgroundPointerOver", Color.FromArgb(255, 0x32, 0x39, 0x42)),
-        ("SettingsCardBackgroundPressed", Color.FromArgb(255, 0x28, 0x2E, 0x36)),
-        ("SettingsCardBackgroundDisabled", Color.FromArgb(255, 0x26, 0x2C, 0x34)),
-        ("SettingsCardBorderBrush", Color.FromArgb(255, 0x44, 0x4C, 0x56)),
-        ("SettingsCardBorderBrushPointerOver", Color.FromArgb(255, 0x54, 0x5D, 0x68)),
-        ("SettingsCardBorderBrushPressed", Color.FromArgb(255, 0x44, 0x4C, 0x56)),
-        ("SettingsCardBorderBrushDisabled", Color.FromArgb(255, 0x37, 0x3E, 0x47)),
-        ("SettingsExpanderHeaderBackground", Color.FromArgb(255, 0x2D, 0x33, 0x3B)),
-        ("SettingsExpanderContentBackground", Color.FromArgb(255, 0x26, 0x2C, 0x34)),
-        ("ExpanderBackground", Color.FromArgb(255, 0x2D, 0x33, 0x3B)),
-        ("ExpanderHeaderBackground", Color.FromArgb(255, 0x2D, 0x33, 0x3B)),
-        ("ExpanderHeaderBackgroundPointerOver", Color.FromArgb(255, 0x32, 0x39, 0x42)),
-        ("ExpanderHeaderBackgroundPressed", Color.FromArgb(255, 0x28, 0x2E, 0x36)),
-        ("ExpanderHeaderBorderBrush", Color.FromArgb(255, 0x44, 0x4C, 0x56)),
-        ("ExpanderContentBackground", Color.FromArgb(255, 0x26, 0x2C, 0x34)),
-        ("ExpanderContentBorderBrush", Color.FromArgb(255, 0x44, 0x4C, 0x56)),
-        ("ListViewItemBackgroundPointerOver", Color.FromArgb(255, 0x32, 0x39, 0x42)),
-        ("ListViewItemBackgroundSelected", Color.FromArgb(255, 0x37, 0x3E, 0x47)),
-        ("ListViewItemBackgroundSelectedPointerOver", Color.FromArgb(255, 0x3D, 0x45, 0x50)),
-        ("ListViewItemBackgroundSelectedPressed", Color.FromArgb(255, 0x32, 0x39, 0x42)),
-    ];
-
-    /// <summary>
-    /// Returns an opaque theme-matching surface brush for sticky group headers so scrolled rows
+    /// Returns a cached opaque theme-matching surface brush for sticky group headers so scrolled rows
     /// never bleed through translucent card fills, or <c>Transparent</c> when sticky headers are off.
     /// </summary>
     public static SolidColorBrush ResolveStickyGroupHeaderBrush(
@@ -448,7 +441,7 @@ public static partial class FluentIconHelper
     {
         if (!stickyHeadersEnabled)
         {
-            return new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
+            return ThemePaletteManager.TransparentBrush;
         }
 
         if (IsHighContrast())
@@ -459,11 +452,11 @@ public static partial class FluentIconHelper
         if (isDark)
         {
             return isDarkDimmed
-                ? new SolidColorBrush(Color.FromArgb(255, 0x2D, 0x33, 0x3B))
-                : new SolidColorBrush(Color.FromArgb(255, 0x2B, 0x2B, 0x2B));
+                ? ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0x2D, 0x33, 0x3B))
+                : ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0x2B, 0x2B, 0x2B));
         }
 
-        return new SolidColorBrush(Color.FromArgb(255, 0xFC, 0xFC, 0xFC));
+        return ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0xFC, 0xFC, 0xFC));
     }
 
     public static bool IsHighContrast()
@@ -487,7 +480,7 @@ public static partial class FluentIconHelper
                 if (res.TryGetValue(resourceKey, out object? obj))
                 {
                     if (obj is SolidColorBrush scb) return scb;
-                    if (obj is Color c) return new SolidColorBrush(c);
+                    if (obj is Color c) return ThemePaletteManager.GetCachedBrush(c);
                 }
             }
         }
@@ -495,10 +488,10 @@ public static partial class FluentIconHelper
         {
             // Fall through to safe fallback brush.
         }
-        return new SolidColorBrush(fallbackColor);
+        return ThemePaletteManager.GetCachedBrush(fallbackColor);
     }
 
-    // Verified official Fluent 2 Light / Dark semantic tokens (with High Contrast semantic fallback)
+    // Verified official Fluent 2 Light / Dark semantic tokens (cached via ThemePaletteManager)
     public static (SolidColorBrush Foreground, SolidColorBrush Background) SemanticSuccess(bool isDark)
     {
         if (IsHighContrast())
@@ -509,8 +502,8 @@ public static partial class FluentIconHelper
         }
 
         return isDark
-            ? (new SolidColorBrush(Color.FromArgb(255, 0x6C, 0xCB, 0x5F)), new SolidColorBrush(Color.FromArgb(255, 0x39, 0x3D, 0x1B)))
-            : (new SolidColorBrush(Color.FromArgb(255, 0x0F, 0x7B, 0x0F)), new SolidColorBrush(Color.FromArgb(255, 0xDF, 0xF6, 0xDD)));
+            ? (ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0x6C, 0xCB, 0x5F)), ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0x39, 0x3D, 0x1B)))
+            : (ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0x0F, 0x7B, 0x0F)), ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0xDF, 0xF6, 0xDD)));
     }
 
     public static (SolidColorBrush Foreground, SolidColorBrush Background) SemanticCaution(bool isDark)
@@ -523,8 +516,8 @@ public static partial class FluentIconHelper
         }
 
         return isDark
-            ? (new SolidColorBrush(Color.FromArgb(255, 0xFC, 0xE1, 0x00)), new SolidColorBrush(Color.FromArgb(255, 0x43, 0x35, 0x19)))
-            : (new SolidColorBrush(Color.FromArgb(255, 0x9D, 0x5D, 0x00)), new SolidColorBrush(Color.FromArgb(255, 0xFF, 0xF4, 0xCE)));
+            ? (ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0xFC, 0xE1, 0x00)), ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0x43, 0x35, 0x19)))
+            : (ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0x9D, 0x5D, 0x00)), ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0xFF, 0xF4, 0xCE)));
     }
 
     public static (SolidColorBrush Foreground, SolidColorBrush Background) SemanticCritical(bool isDark)
@@ -537,8 +530,8 @@ public static partial class FluentIconHelper
         }
 
         return isDark
-            ? (new SolidColorBrush(Color.FromArgb(255, 0xFF, 0x99, 0xA4)), new SolidColorBrush(Color.FromArgb(255, 0x44, 0x27, 0x26)))
-            : (new SolidColorBrush(Color.FromArgb(255, 0xC4, 0x2B, 0x1C)), new SolidColorBrush(Color.FromArgb(255, 0xFD, 0xE7, 0xE9)));
+            ? (ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0xFF, 0x99, 0xA4)), ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0x44, 0x27, 0x26)))
+            : (ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0xC4, 0x2B, 0x1C)), ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0xFD, 0xE7, 0xE9)));
     }
 
     public static (SolidColorBrush Foreground, SolidColorBrush Background) SemanticAttention(bool isDark)
@@ -551,8 +544,8 @@ public static partial class FluentIconHelper
         }
 
         return isDark
-            ? (new SolidColorBrush(Color.FromArgb(255, 0x60, 0xCD, 0xFF)), new SolidColorBrush(Color.FromArgb(0x28, 0x60, 0xCD, 0xFF)))
-            : (new SolidColorBrush(Color.FromArgb(255, 0x00, 0x5F, 0xB8)), new SolidColorBrush(Color.FromArgb(0x18, 0x00, 0x5F, 0xB8)));
+            ? (ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0x60, 0xCD, 0xFF)), ThemePaletteManager.GetCachedBrush(Color.FromArgb(0x28, 0x60, 0xCD, 0xFF)))
+            : (ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0x00, 0x5F, 0xB8)), ThemePaletteManager.GetCachedBrush(Color.FromArgb(0x18, 0x00, 0x5F, 0xB8)));
     }
 
     public static (SolidColorBrush Foreground, SolidColorBrush Background) SemanticMerged(bool isDark)
@@ -565,8 +558,8 @@ public static partial class FluentIconHelper
         }
 
         return isDark
-            ? (new SolidColorBrush(Color.FromArgb(255, 0xC2, 0x97, 0xFF)), new SolidColorBrush(Color.FromArgb(0x2E, 0x89, 0x57, 0xE5)))
-            : (new SolidColorBrush(Color.FromArgb(255, 0x82, 0x50, 0xDF)), new SolidColorBrush(Color.FromArgb(0x1F, 0x82, 0x50, 0xDF)));
+            ? (ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0xC2, 0x97, 0xFF)), ThemePaletteManager.GetCachedBrush(Color.FromArgb(0x2E, 0x89, 0x57, 0xE5)))
+            : (ThemePaletteManager.GetCachedBrush(Color.FromArgb(255, 0x82, 0x50, 0xDF)), ThemePaletteManager.GetCachedBrush(Color.FromArgb(0x1F, 0x82, 0x50, 0xDF)));
     }
 
     public static (SolidColorBrush Foreground, SolidColorBrush Background) SemanticNeutral(bool isDark)
@@ -579,13 +572,15 @@ public static partial class FluentIconHelper
         }
 
         return isDark
-            ? (new SolidColorBrush(Color.FromArgb(0xC5, 0xFF, 0xFF, 0xFF)), new SolidColorBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF)))
-            : (new SolidColorBrush(Color.FromArgb(0x9E, 0x00, 0x00, 0x00)), new SolidColorBrush(Color.FromArgb(0x0A, 0x00, 0x00, 0x00)));
+            ? (ThemePaletteManager.GetCachedBrush(Color.FromArgb(0xC5, 0xFF, 0xFF, 0xFF)), ThemePaletteManager.GetCachedBrush(Color.FromArgb(0x14, 0xFF, 0xFF, 0xFF)))
+            : (ThemePaletteManager.GetCachedBrush(Color.FromArgb(0x9E, 0x00, 0x00, 0x00)), ThemePaletteManager.GetCachedBrush(Color.FromArgb(0x0A, 0x00, 0x00, 0x00)));
     }
 
+    private static readonly Dictionary<(string Hex, bool IsDark), Color> WcagLabelColorCache = new(64);
+
     /// <summary>
-    /// Computes perceptual WCAG 2.1 contrast-safe (&gt;= 5.0:1) Fluent 2 label brushes against the
-    /// composited pill background (<c>#2B2B2B</c> Dark / <c>#FFFFFF</c> Light) for arbitrary hex colors.
+    /// Computes WCAG AA contrast-adjusted Fluent 2 label brushes via Rust Core Bridge 0.8.0
+    /// (<see cref="ForgeCueClient.WcagAdjustedLabelRgb"/>) and reuses cached <see cref="SolidColorBrush"/>es.
     /// </summary>
     public static (SolidColorBrush Foreground, SolidColorBrush Background, SolidColorBrush Border) ComputeAccessibleLabelColors(
         string? hex,
@@ -599,70 +594,39 @@ public static partial class FluentIconHelper
         }
 
         Color baseColor = ParseHexColor(hex);
-        RgbToHsl(baseColor.R, baseColor.G, baseColor.B, out double h, out double s, out double l);
+        string cleanHex = $"{baseColor.R:X2}{baseColor.G:X2}{baseColor.B:X2}";
+        var cacheKey = (cleanHex, isDark);
+
+        if (!WcagLabelColorCache.TryGetValue(cacheKey, out Color fgColor))
+        {
+            CabiRgb? adjusted = null;
+            try
+            {
+                adjusted = ForgeCueClient.WcagAdjustedLabelRgb(cleanHex, isDark);
+            }
+            catch
+            {
+                // Fall back to base color if native helper is unavailable.
+            }
+
+            fgColor = adjusted is not null
+                ? Color.FromArgb(255, adjusted.R, adjusted.G, adjusted.B)
+                : baseColor;
+
+            if (WcagLabelColorCache.Count < 256)
+            {
+                WcagLabelColorCache[cacheKey] = fgColor;
+            }
+        }
 
         byte fillAlpha = isDark ? (byte)0x38 : (byte)0x24;
         byte borderAlpha = isDark ? (byte)0x55 : (byte)0x45;
 
-        double alpha = fillAlpha / 255.0;
-        byte sheetChannel = isDark ? (byte)0x2B : (byte)0xFF;
-        byte compBgR = (byte)Math.Clamp((int)Math.Round(baseColor.R * alpha + sheetChannel * (1.0 - alpha)), 0, 255);
-        byte compBgG = (byte)Math.Clamp((int)Math.Round(baseColor.G * alpha + sheetChannel * (1.0 - alpha)), 0, 255);
-        byte compBgB = (byte)Math.Clamp((int)Math.Round(baseColor.B * alpha + sheetChannel * (1.0 - alpha)), 0, 255);
-        double bgLum = RelativeLuminance(compBgR, compBgG, compBgB);
-
-        double targetL = isDark ? Math.Max(0.72, Math.Min(0.86, l)) : Math.Min(0.36, Math.Max(0.20, l));
-        double targetS = isDark ? Math.Min(0.85, Math.Max(s, 0.45)) : Math.Min(0.85, Math.Max(s, 0.40));
-        HslToRgb(h, targetS, targetL, out byte fgR, out byte fgG, out byte fgB);
-
-        const double minContrast = 5.0;
-        for (int step = 0; step < 30; step++)
-        {
-            double fgLum = RelativeLuminance(fgR, fgG, fgB);
-            if (ContrastRatio(fgLum, bgLum) >= minContrast)
-            {
-                break;
-            }
-
-            if (isDark)
-            {
-                targetL = Math.Min(0.98, targetL + 0.02);
-                if (targetL > 0.88)
-                {
-                    targetS = Math.Max(0.20, targetS - 0.04);
-                }
-            }
-            else
-            {
-                targetL = Math.Max(0.06, targetL - 0.02);
-            }
-
-            HslToRgb(h, targetS, targetL, out fgR, out fgG, out fgB);
-        }
-
         return (
-            new SolidColorBrush(Color.FromArgb(255, fgR, fgG, fgB)),
-            new SolidColorBrush(Color.FromArgb(fillAlpha, baseColor.R, baseColor.G, baseColor.B)),
-            new SolidColorBrush(Color.FromArgb(borderAlpha, baseColor.R, baseColor.G, baseColor.B))
+            ThemePaletteManager.GetCachedBrush(fgColor),
+            ThemePaletteManager.GetCachedBrush(Color.FromArgb(fillAlpha, baseColor.R, baseColor.G, baseColor.B)),
+            ThemePaletteManager.GetCachedBrush(Color.FromArgb(borderAlpha, baseColor.R, baseColor.G, baseColor.B))
         );
-    }
-
-    private static double RelativeLuminance(byte rByte, byte gByte, byte bByte)
-    {
-        static double Linearize(byte c)
-        {
-            double srgb = c / 255.0;
-            return srgb <= 0.03928 ? srgb / 12.92 : Math.Pow((srgb + 0.055) / 1.055, 2.4);
-        }
-
-        return 0.2126 * Linearize(rByte) + 0.7152 * Linearize(gByte) + 0.0722 * Linearize(bByte);
-    }
-
-    private static double ContrastRatio(double lum1, double lum2)
-    {
-        double lighter = Math.Max(lum1, lum2);
-        double darker = Math.Min(lum1, lum2);
-        return (lighter + 0.05) / (darker + 0.05);
     }
 
     public static Color ParseHexColor(string? hex)
@@ -728,7 +692,10 @@ public static partial class FluentIconHelper
             return h;
         }
 
-        if (h.Contains("127.0.0.1", StringComparison.Ordinal) || h.Contains("[::1]", StringComparison.Ordinal))
+        string hostPart = Uri.TryCreate(h, UriKind.Absolute, out Uri? uri) ? uri.Authority : h;
+        if (ForgeCueClient.IsNetworkHostLabel(hostPart) ||
+            h.Contains("127.0.0.1", StringComparison.Ordinal) ||
+            h.Contains("[::1]", StringComparison.Ordinal))
         {
             return forge.ToLowerInvariant() switch
             {
@@ -743,65 +710,5 @@ public static partial class FluentIconHelper
         }
 #endif
         return h;
-    }
-
-    private static void RgbToHsl(byte rByte, byte gByte, byte bByte, out double h, out double s, out double l)
-    {
-        double r = rByte / 255.0;
-        double g = gByte / 255.0;
-        double b = bByte / 255.0;
-        double max = Math.Max(r, Math.Max(g, b));
-        double min = Math.Min(r, Math.Min(g, b));
-        l = (max + min) / 2.0;
-
-        if (Math.Abs(max - min) < 1e-6)
-        {
-            h = 0;
-            s = 0;
-            return;
-        }
-
-        double d = max - min;
-        s = l > 0.5 ? d / (2.0 - max - min) : d / (max + min);
-
-        if (Math.Abs(max - r) < 1e-6)
-        {
-            h = (g - b) / d + (g < b ? 6.0 : 0.0);
-        }
-        else if (Math.Abs(max - g) < 1e-6)
-        {
-            h = (b - r) / d + 2.0;
-        }
-        else
-        {
-            h = (r - g) / d + 4.0;
-        }
-        h /= 6.0;
-    }
-
-    private static void HslToRgb(double h, double s, double l, out byte r, out byte g, out byte b)
-    {
-        if (s < 1e-6)
-        {
-            byte v = (byte)Math.Clamp((int)Math.Round(l * 255.0), 0, 255);
-            r = g = b = v;
-            return;
-        }
-
-        double q = l < 0.5 ? l * (1.0 + s) : l + s - l * s;
-        double p = 2.0 * l - q;
-        r = (byte)Math.Clamp((int)Math.Round(HueToRgb(p, q, h + 1.0 / 3.0) * 255.0), 0, 255);
-        g = (byte)Math.Clamp((int)Math.Round(HueToRgb(p, q, h) * 255.0), 0, 255);
-        b = (byte)Math.Clamp((int)Math.Round(HueToRgb(p, q, h - 1.0 / 3.0) * 255.0), 0, 255);
-    }
-
-    private static double HueToRgb(double p, double q, double t)
-    {
-        if (t < 0.0) t += 1.0;
-        if (t > 1.0) t -= 1.0;
-        if (t < 1.0 / 6.0) return p + (q - p) * 6.0 * t;
-        if (t < 0.5) return q;
-        if (t < 2.0 / 3.0) return p + (q - p) * (2.0 / 3.0 - t) * 6.0;
-        return p;
     }
 }

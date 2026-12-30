@@ -1,5 +1,5 @@
 using System.Collections.ObjectModel;
-using System.Globalization;
+using System.ComponentModel;
 using ForgeCue.App.Services;
 using ForgeCue.Core;
 using Microsoft.UI.Text;
@@ -41,7 +41,7 @@ public sealed class ReviewerViewModel
     public ReviewerViewModel(CabiReviewer r, LocalizationService loc, bool isDark)
     {
         User = $"@{r.User}";
-        DisplayName = FormatReviewerDisplayName(r.User, loc);
+        DisplayName = InboxPresentationFormatter.FormatReviewerDisplayName(r.User, loc.Get("Fallback_User"));
         StateLabel = (r.State ?? "pending").ToLowerInvariant() switch
         {
             "approved" => loc.Get("Review_Approved"),
@@ -57,11 +57,6 @@ public sealed class ReviewerViewModel
         ThreadSummary = r.TotalThreads > 0
             ? loc.GetPlural("Review_ThreadsResolved", (ulong)r.TotalThreads, r.ResolvedThreads, r.TotalThreads)
             : string.Empty;
-    }
-
-    internal static string FormatReviewerDisplayName(string rawUser, LocalizationService loc)
-    {
-        return InboxPresentationFormatter.FormatReviewerDisplayName(rawUser, loc.Get("Fallback_User"));
     }
 }
 
@@ -101,7 +96,7 @@ public sealed class IssueFieldViewModel
         }
         else
         {
-            DotBrush = new SolidColorBrush(Color.FromArgb(0, 0, 0, 0));
+            DotBrush = ThemePaletteManager.TransparentBrush;
             HasDotVisibility = Visibility.Collapsed;
         }
     }
@@ -152,111 +147,120 @@ public sealed class IssueFieldViewModel
                 ? FluentIconHelper.ComputeAccessibleLabelColors(raw, isDark: true).Foreground.Color
                 : FluentIconHelper.ParseHexColor(raw),
         };
-        return new SolidColorBrush(color);
+        return ThemePaletteManager.GetCachedBrush(color);
     }
 }
 
 /// <summary>
-/// Pure presentation wrapper around <see cref="CabiNotification"/> and its owning
-/// <see cref="CabiCapabilities"/>. Contains zero business/filter/capability inference logic.
+/// Slim WinUI 3 presentation wrapper over XAML-free <see cref="NotificationItemState"/>.
+/// Reuses cached brushes via <see cref="ThemePaletteManager"/> and <see cref="FluentIconHelper"/>,
+/// delegates all eligibility/handle/tone/time logic to Bridge 0.8.0, and supports keyed in-place
+/// <see cref="INotifyPropertyChanged"/> updates without destroying <c>ListView</c> virtualization.
 /// </summary>
-public sealed class NotificationItemViewModel
+public sealed class NotificationItemViewModel : INotifyPropertyChanged
 {
-    private readonly string? _subjectPathData;
-    private readonly string? _donePathData;
-    private readonly string _providerPathData;
+    private NotificationItemState _state;
+    private bool _isDark;
+    private string? _subjectPathData;
+    private string? _donePathData;
+    private string _providerPathData = string.Empty;
 
-    public CabiNotification Model { get; }
-    public CabiAccount? Account { get; }
-    public CabiCapabilities Capabilities { get; }
+    public event PropertyChangedEventHandler? PropertyChanged;
 
-    public string Id => Model.Id;
-    public string CompositeKey => Model.CompositeKey;
-    public string AccountId => Model.AccountId;
-    public string Title => Model.Title;
-    public string RepoFullName => Model.RepoFullName;
-    public string CleanRepoFullName { get; }
-    public string Identifier => Model.Identifier ?? string.Empty;
-    public bool HasIdentifier => !string.IsNullOrWhiteSpace(Model.Identifier);
-    public string Excerpt => Model.Excerpt ?? string.Empty;
-    public bool HasExcerpt => !string.IsNullOrWhiteSpace(Model.Excerpt);
-    public bool Unread => Model.Unread;
+    public NotificationItemState State => _state;
+    public CabiNotification Model => _state.Model;
+    public CabiAccount? Account => _state.Account;
+    public CabiActionEligibility Eligibility => _state.Eligibility;
 
-    public Visibility UnreadVisibility => Model.Unread ? Visibility.Visible : Visibility.Collapsed;
-    public Visibility TrayUnreadDotVisibility { get; }
-    public FontWeight TitleFontWeight => Model.Unread ? FontWeights.SemiBold : FontWeights.Normal;
-    public TextWrapping TitleTextWrapping { get; }
-    public int TitleMaxLines { get; }
-    public double RowOpacity => Model.Unread ? 1.0 : 0.78;
+    public string Id => _state.Id;
+    public string CompositeKey => _state.CompositeKey;
+    public string AccountId => _state.AccountId;
+    public string Title => _state.Title;
+    public string RepoFullName => _state.RepoFullName;
+    public string CleanRepoFullName => _state.CleanRepoFullName;
+    public string Identifier => _state.Identifier;
+    public bool HasIdentifier => _state.HasIdentifier;
+    public string Excerpt => _state.Excerpt;
+    public bool HasExcerpt => _state.HasExcerpt;
+    public bool Unread => _state.Unread;
+
+    public Visibility UnreadVisibility => _state.Unread ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility TrayUnreadDotVisibility =>
+        _state.ShowTrayUnreadDot && _state.Unread ? Visibility.Visible : Visibility.Collapsed;
+    public FontWeight TitleFontWeight => _state.Unread ? FontWeights.SemiBold : FontWeights.Normal;
+    public TextWrapping TitleTextWrapping => TextWrapping.Wrap;
+    public int TitleMaxLines => _state.WrapNotificationTitle ? 0 : 2;
+    public double RowOpacity => _state.Unread ? 1.0 : 0.78;
 
     // Semantic subject icon (PathIcon OR verified Segoe Fluent Icons FontIcon)
-    // Always creates a fresh unshared Geometry instance for list virtualization safety.
     public string? SubjectPathData => _subjectPathData;
     public Geometry? SubjectPathGeometry =>
         string.IsNullOrEmpty(_subjectPathData) ? null : FluentIconHelper.CreateGeometry(_subjectPathData);
-    public string SubjectGlyph { get; }
+    public string SubjectGlyph { get; private set; } = string.Empty;
     public Visibility UsePathIconVisibility =>
         string.IsNullOrEmpty(_subjectPathData) ? Visibility.Collapsed : Visibility.Visible;
     public Visibility UseFontIconVisibility =>
         string.IsNullOrEmpty(_subjectPathData) ? Visibility.Visible : Visibility.Collapsed;
-    public SolidColorBrush SubjectIconForeground { get; }
-    public SolidColorBrush SubjectSquircleBackground { get; }
+    public SolidColorBrush SubjectIconForeground { get; private set; } = ThemePaletteManager.TransparentBrush;
+    public SolidColorBrush SubjectSquircleBackground { get; private set; } = ThemePaletteManager.TransparentBrush;
 
-    // Distinct 16x16 provider geometry (for grouped Tray Flyout headers)
     public string ProviderIconPathData => _providerPathData;
     public Geometry ProviderIconGeometry => FluentIconHelper.CreateGeometry(_providerPathData);
 
     // Provider, timestamps, and subtitles
-    public string ProviderBadge { get; }
-    public string RelativeTime { get; }
-    public string RelativeTimeWithAgo { get; }
-    public string FullUpdatedTimeDisplay { get; }
-    public string RepoAndActorLine { get; }
-    public string CompactListMetaLine { get; }
-    public string TrayContextLine { get; }
+    public string ProviderBadge => _state.ProviderBadge;
+    public string RelativeTime => _state.RelativeTime;
+    public string RelativeTimeWithAgo => _state.RelativeTimeWithAgo;
+    public string FullUpdatedTimeDisplay => _state.FullUpdatedTimeDisplay;
+    public string RepoAndActorLine => _state.RepoAndActorLine;
+    public string CompactListMetaLine => _state.CompactListMetaLine;
+    public string TrayContextLine => _state.TrayContextLine;
     public Visibility HasTrayContextVisibility =>
-        string.IsNullOrWhiteSpace(TrayContextLine) ? Visibility.Collapsed : Visibility.Visible;
-    public string CleanContainerAndProvider => $"{CleanRepoFullName} · {ProviderBadge}";
-    public string ReasonBadge { get; }
-    public string StateBadge { get; }
-    public bool HasStateBadge => !string.IsNullOrEmpty(StateBadge);
-    public SolidColorBrush StateForegroundBrush { get; }
-    public SolidColorBrush StateBackgroundBrush { get; }
-    public string UrgencyBadge { get; }
-    public bool IsUrgentOrHigh => Model.Urgency is "urgent" or "high";
-    public Visibility UrgentBadgeVisibility => IsUrgentOrHigh ? Visibility.Visible : Visibility.Collapsed;
+        string.IsNullOrWhiteSpace(_state.TrayContextLine) ? Visibility.Collapsed : Visibility.Visible;
+    public string CleanContainerAndProvider => _state.CleanContainerAndProvider;
+    public string ReasonBadge => _state.ReasonBadge;
+    public string StateBadge => _state.StateBadge;
+    public bool HasStateBadge => _state.HasStateBadge;
+    public SolidColorBrush StateForegroundBrush { get; private set; } = ThemePaletteManager.TransparentBrush;
+    public SolidColorBrush StateBackgroundBrush { get; private set; } = ThemePaletteManager.TransparentBrush;
+    public string UrgencyBadge => _state.UrgencyBadge;
+    public bool IsUrgentOrHigh => _state.IsUrgentOrHigh;
+    public Visibility UrgentBadgeVisibility => _state.IsUrgentOrHigh ? Visibility.Visible : Visibility.Collapsed;
     public Visibility UrgencyAndChecksSeparatorVisibility =>
-        IsUrgentOrHigh && Model.ChecksTotal > 0 ? Visibility.Visible : Visibility.Collapsed;
-    public SolidColorBrush UrgencyForegroundBrush { get; }
-    public SolidColorBrush UrgencyBackgroundBrush { get; }
+        _state.IsUrgentOrHigh && _state.ChecksTotal > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public SolidColorBrush UrgencyForegroundBrush { get; private set; } = ThemePaletteManager.TransparentBrush;
+    public SolidColorBrush UrgencyBackgroundBrush { get; private set; } = ThemePaletteManager.TransparentBrush;
 
-    // Actor identity for Outlook Reading Pane PersonPicture header
-    public string ActorNameDisplay { get; }
-    public string ActorHandleDisplay { get; }
-    public bool HasActorHandle => !string.IsNullOrWhiteSpace(ActorHandleDisplay);
-    public string PersonPictureDisplayName { get; }
-    public bool ActorIsBot => Model.ActorIsBot;
+    // Actor identity
+    public string ActorNameDisplay => _state.ActorNameDisplay;
+    public string ActorHandleDisplay => _state.ActorHandleDisplay;
+    public bool HasActorHandle => _state.HasActorHandle;
+    public string PersonPictureDisplayName => _state.PersonPictureDisplayName;
+    public bool ActorIsBot => _state.ActorIsBot;
 
-    // Always-on Thread Context properties
-    public string SourceAccountDisplay { get; }
-    public string ReadStateSyncDescription { get; }
+    // Thread Context properties
+    public string SourceAccountDisplay => _state.SourceAccountDisplay;
+    public string ReadStateSyncDescription => _state.ReadStateSyncDescription;
+    public bool IsLocalWatermark => _state.IsLocalWatermark;
 
-    // Capability-driven action metadata (strictly sourced from Rust Core Capabilities)
-    public bool IsLocalWatermark =>
-        string.Equals(Capabilities.ReadStateOwnership, "local_watermark", StringComparison.OrdinalIgnoreCase);
+    // Bridge 0.8.0 Eligibility + In-Flight Deduplication
+    public bool IsInFlight => _state.IsInFlight;
+    public string DoneSemantics => _state.DoneSemantics;
+    public bool SupportsDone => _state.SupportsDone;
+    public bool IsDestructiveDone => _state.IsDestructiveDone;
+    public bool SupportsResolve => _state.SupportsResolve;
+    public bool SupportsUnsubscribe => _state.SupportsUnsubscribe;
 
-    public string DoneSemantics => Capabilities.DoneSemantics;
-    public bool SupportsDone =>
-        Capabilities.MarkAsDone &&
-        (Capabilities.IsSafeForAutoDone || Capabilities.IsDestructiveDone);
+    public bool CanMarkRead => _state.CanMarkRead;
+    public bool CanMarkDone => _state.CanMarkDone;
+    public bool CanResolve => _state.CanResolve;
+    public bool CanUnsubscribe => _state.CanUnsubscribe;
 
-    public bool IsDestructiveDone => Capabilities.IsDestructiveDone;
-
-    public string DoneActionLabel { get; }
+    public string DoneActionLabel => _state.DoneActionLabel;
     public string? DoneActionPathData => _donePathData;
     public Geometry? DonePathGeometry =>
         string.IsNullOrEmpty(_donePathData) ? null : FluentIconHelper.CreateGeometry(_donePathData);
-    public string DoneActionGlyph { get; }
+    public string DoneActionGlyph { get; private set; } = string.Empty;
     public Visibility UseDonePathIconVisibility =>
         string.IsNullOrEmpty(_donePathData) ? Visibility.Collapsed : Visibility.Visible;
     public Visibility UseDoneFontIconVisibility =>
@@ -266,64 +270,66 @@ public sealed class NotificationItemViewModel
     public IconElement DoneMenuIcon =>
         FluentIconHelper.CreateIconElement(_donePathData, DoneActionGlyph, 14);
 
-    // Localized context menu & hover button labels for x:Bind inside DataTemplates
-    public string MarkReadLabel { get; }
-    public string OpenInBrowserLabel { get; }
-    public string CopyLinkLabel { get; }
-    public string ResolveLabel { get; }
-    public string UnsubscribeLabel { get; }
+    public string MarkReadLabel => _state.MarkReadLabel;
+    public string OpenInBrowserLabel => _state.OpenInBrowserLabel;
+    public string CopyLinkLabel => _state.CopyLinkLabel;
+    public string ResolveLabel => _state.ResolveLabel;
+    public string UnsubscribeLabel => _state.UnsubscribeLabel;
 
-    public bool SupportsResolve => Capabilities.RemoteResolve;
-    public bool SupportsUnsubscribe => Capabilities.UnsubscribeThread;
-
-    public Visibility DoneVisibility => SupportsDone ? Visibility.Visible : Visibility.Collapsed;
-    public Visibility ResolveVisibility => SupportsResolve ? Visibility.Visible : Visibility.Collapsed;
-    public Visibility UnsubscribeVisibility => SupportsUnsubscribe ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility DoneVisibility => _state.SupportsDone ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility ResolveVisibility => _state.SupportsResolve ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility UnsubscribeVisibility => _state.SupportsUnsubscribe ? Visibility.Visible : Visibility.Collapsed;
 
     // Rich detail metrics
-    public bool HasChecks => Model.ChecksTotal > 0 || !string.IsNullOrEmpty(Model.ChecksStatus);
-    public Visibility ChecksMicroVisibility => Model.ChecksTotal > 0 ? Visibility.Visible : Visibility.Collapsed;
-    public string ChecksMicroGlyph { get; }
-    public string ChecksMicroText => Model.ChecksTotal > 0 ? $"{Model.ChecksPassed}/{Model.ChecksTotal}" : string.Empty;
-    public SolidColorBrush ChecksForegroundBrush { get; }
-    public SolidColorBrush ChecksBackgroundBrush { get; }
-    public double ChecksProgressValue =>
-        Model.ChecksTotal > 0 ? (double)Model.ChecksPassed / Model.ChecksTotal * 100.0 : 0.0;
-    public string ChecksSummary { get; }
-    public string ChecksPassedInlineText { get; }
-    public string ChecksFailedInlineText { get; }
-    public string ChecksPendingInlineText { get; }
-    public string ChecksTotalInlineText { get; }
-    public uint ChecksPassed => Model.ChecksPassed;
-    public uint ChecksFailed => Model.ChecksFailed;
-    public uint ChecksPending => Model.ChecksTotal >= Model.ChecksPassed + Model.ChecksFailed
-        ? Model.ChecksTotal - Model.ChecksPassed - Model.ChecksFailed
-        : 0U;
-    public uint ChecksTotal => Model.ChecksTotal;
+    public bool HasChecks => _state.HasChecks;
+    public Visibility ChecksMicroVisibility => _state.ChecksTotal > 0 ? Visibility.Visible : Visibility.Collapsed;
+    public string ChecksMicroGlyph { get; private set; } = string.Empty;
+    public string ChecksMicroText => _state.ChecksMicroText;
+    public SolidColorBrush ChecksForegroundBrush { get; private set; } = ThemePaletteManager.TransparentBrush;
+    public SolidColorBrush ChecksBackgroundBrush { get; private set; } = ThemePaletteManager.TransparentBrush;
+    public double ChecksProgressValue => _state.ChecksProgressValue;
+    public string ChecksSummary => _state.ChecksSummary;
+    public string ChecksPassedInlineText => _state.ChecksPassedInlineText;
+    public string ChecksFailedInlineText => _state.ChecksFailedInlineText;
+    public string ChecksPendingInlineText => _state.ChecksPendingInlineText;
+    public string ChecksTotalInlineText => _state.ChecksTotalInlineText;
+    public uint ChecksPassed => _state.ChecksPassed;
+    public uint ChecksFailed => _state.ChecksFailed;
+    public uint ChecksPending => _state.ChecksPending;
+    public uint ChecksTotal => _state.ChecksTotal;
 
-    public bool HasReviewers => Model.Reviewers.Count > 0 || !string.IsNullOrEmpty(Model.ReviewDecision);
-    public string ReviewDecisionLabel { get; }
-    public string ReviewDecisionGlyph { get; }
-    public SolidColorBrush ReviewDecisionForegroundBrush { get; }
-    public SolidColorBrush ReviewDecisionBackgroundBrush { get; }
+    public bool HasReviewers => _state.HasReviewers;
+    public string ReviewDecisionLabel => _state.ReviewDecisionLabel;
+    public string ReviewDecisionGlyph { get; private set; } = string.Empty;
+    public SolidColorBrush ReviewDecisionForegroundBrush { get; private set; } = ThemePaletteManager.TransparentBrush;
+    public SolidColorBrush ReviewDecisionBackgroundBrush { get; private set; } = ThemePaletteManager.TransparentBrush;
 
-    public bool HasLabels => Model.Labels.Count > 0;
-    public bool HasReactions => Model.Reactions.Count > 0;
-    public bool HasLabelsOrReactions => HasLabels || HasReactions;
+    public bool HasLabels => _state.HasLabels;
+    public bool HasReactions => _state.HasReactions;
+    public bool HasLabelsOrReactions => _state.HasLabelsOrReactions;
 
-    public bool HasSubIssues => Model.SubIssuesTotal is > 0;
-    public double SubIssueProgressValue =>
-        Model.SubIssuesTotal is > 0 ? (double)(Model.SubIssuesCompleted ?? 0) / Model.SubIssuesTotal.Value * 100.0 : 0.0;
-    public string SubIssueSummary { get; }
+    public bool HasSubIssues => _state.HasSubIssues;
+    public double SubIssueProgressValue => _state.SubIssueProgressValue;
+    public string SubIssueSummary => _state.SubIssueSummary;
 
-    public bool HasStackInfo => Model.IsStacked && Model.StackPosition is > 0 && Model.StackDepth is > 0;
-    public string StackSummary { get; }
-    public string CommentCountText { get; }
+    public bool HasStackInfo => _state.HasStackInfo;
+    public string StackSummary => _state.StackSummary;
+    public string CommentCountText => _state.CommentCountText;
 
-    public List<LabelBadgeViewModel> Labels { get; }
-    public List<ReviewerViewModel> Reviewers { get; }
-    public List<ReactionViewModel> Reactions { get; }
-    public List<IssueFieldViewModel> IssueFields { get; }
+    public List<LabelBadgeViewModel> Labels { get; private set; } = [];
+    public List<ReviewerViewModel> Reviewers { get; private set; } = [];
+    public List<ReactionViewModel> Reactions { get; private set; } = [];
+    public List<IssueFieldViewModel> IssueFields { get; private set; } = [];
+
+    public NotificationItemViewModel(
+        NotificationItemState state,
+        LocalizationService loc,
+        bool isDark = false)
+    {
+        _state = state;
+        _isDark = isDark;
+        ApplyVisuals(state, loc, isDark);
+    }
 
     public NotificationItemViewModel(
         CabiNotification model,
@@ -333,187 +339,218 @@ public sealed class NotificationItemViewModel
         string? activeGroupBy = null,
         bool showTrayUnreadDot = false,
         bool wrapNotificationTitle = false,
-        string? providerDisplayName = null)
+        string? providerDisplayName = null,
+        bool isInFlight = false,
+        long? nowEpochMs = null)
+        : this(
+            NotificationItemState.Create(
+                model,
+                account,
+                loc,
+                nowEpochMs: nowEpochMs,
+                activeGroupBy: activeGroupBy,
+                showTrayUnreadDot: showTrayUnreadDot,
+                wrapNotificationTitle: wrapNotificationTitle,
+                providerDisplayName: providerDisplayName,
+                isInFlight: isInFlight,
+                sanitizeContainer: FluentIconHelper.SanitizeContainerDisplayName,
+                sanitizeHost: FluentIconHelper.SanitizeHostnameForDisplay),
+            loc,
+            isDark)
     {
-        Model = model;
-        Account = account;
-        Capabilities = account?.Capabilities ?? new CabiCapabilities();
-        TrayUnreadDotVisibility = showTrayUnreadDot && model.Unread ? Visibility.Visible : Visibility.Collapsed;
-        TitleTextWrapping = TextWrapping.Wrap;
-        TitleMaxLines = wrapNotificationTitle ? 0 : 2;
+    }
 
-        string rawContainer = !string.IsNullOrWhiteSpace(model.DisplayContainerName)
-            ? model.DisplayContainerName
-            : (!string.IsNullOrWhiteSpace(model.RepoFullName) ? model.RepoFullName : model.RepoName);
-        CleanRepoFullName = FluentIconHelper.SanitizeContainerDisplayName(rawContainer);
-        if (string.IsNullOrWhiteSpace(CleanRepoFullName))
+    public static string FormatAccountHandle(CabiAccount account)
+    {
+        return InboxPresentationFormatter.FormatAccountHandle(account);
+    }
+
+    /// <summary>
+    /// Reconciles this ViewModel in place against <paramref name="nextState"/> and theme, raising
+    /// minimal <see cref="PropertyChanged"/> notifications so <c>ListViewItem</c> containers stay intact.
+    /// </summary>
+    public bool Update(NotificationItemState nextState, LocalizationService loc, bool isDark)
+    {
+        NotificationItemState prev = _state;
+        bool themeChanged = _isDark != isDark;
+        bool modelOrVisualChanged = themeChanged || HasSignificantDifference(prev, nextState);
+
+        if (!modelOrVisualChanged)
         {
-            CleanRepoFullName = model.RepoName;
+            return false;
         }
+
+        string? prevSubjectPath = _subjectPathData;
+        string prevSubjectGlyph = SubjectGlyph;
+        string? prevDonePath = _donePathData;
+        string prevDoneGlyph = DoneActionGlyph;
+        string prevProviderPath = _providerPathData;
+
+        _state = nextState;
+        _isDark = isDark;
+        ApplyVisuals(nextState, loc, isDark);
+
+        if (prev.Title != nextState.Title) Notify(nameof(Title));
+        if (prev.Unread != nextState.Unread)
+        {
+            Notify(nameof(Unread));
+            Notify(nameof(UnreadVisibility));
+            Notify(nameof(TrayUnreadDotVisibility));
+            Notify(nameof(TitleFontWeight));
+            Notify(nameof(RowOpacity));
+        }
+        if (prev.WrapNotificationTitle != nextState.WrapNotificationTitle) Notify(nameof(TitleMaxLines));
+        if (prev.RelativeTime != nextState.RelativeTime) Notify(nameof(RelativeTime));
+        if (prev.RelativeTimeWithAgo != nextState.RelativeTimeWithAgo) Notify(nameof(RelativeTimeWithAgo));
+        if (prev.FullUpdatedTimeDisplay != nextState.FullUpdatedTimeDisplay) Notify(nameof(FullUpdatedTimeDisplay));
+        if (prev.CompactListMetaLine != nextState.CompactListMetaLine) Notify(nameof(CompactListMetaLine));
+        if (prev.CleanRepoFullName != nextState.CleanRepoFullName) Notify(nameof(CleanRepoFullName));
+        if (prev.TrayContextLine != nextState.TrayContextLine)
+        {
+            Notify(nameof(TrayContextLine));
+            Notify(nameof(HasTrayContextVisibility));
+        }
+
+        if (prev.UrgencyBadge != nextState.UrgencyBadge || prev.IsUrgentOrHigh != nextState.IsUrgentOrHigh || themeChanged || prev.UrgencyTone != nextState.UrgencyTone)
+        {
+            Notify(nameof(UrgencyBadge));
+            Notify(nameof(IsUrgentOrHigh));
+            Notify(nameof(UrgentBadgeVisibility));
+            Notify(nameof(UrgencyAndChecksSeparatorVisibility));
+            Notify(nameof(UrgencyForegroundBrush));
+            Notify(nameof(UrgencyBackgroundBrush));
+        }
+
+        if (prev.ChecksMicroText != nextState.ChecksMicroText || prev.ChecksTotal != nextState.ChecksTotal || prev.ChecksFailed != nextState.ChecksFailed || prev.ChecksTone != nextState.ChecksTone || themeChanged)
+        {
+            Notify(nameof(ChecksMicroVisibility));
+            Notify(nameof(UrgencyAndChecksSeparatorVisibility));
+            Notify(nameof(ChecksMicroGlyph));
+            Notify(nameof(ChecksMicroText));
+            Notify(nameof(ChecksForegroundBrush));
+            Notify(nameof(ChecksBackgroundBrush));
+        }
+
+        if (prevSubjectPath != _subjectPathData)
+        {
+            Notify(nameof(SubjectPathData));
+            Notify(nameof(SubjectPathGeometry));
+            Notify(nameof(UsePathIconVisibility));
+            Notify(nameof(UseFontIconVisibility));
+        }
+        if (prevSubjectGlyph != SubjectGlyph) Notify(nameof(SubjectGlyph));
+        if (themeChanged || prev.StateTone != nextState.StateTone || prev.Model.SubjectType != nextState.Model.SubjectType || prev.Model.State != nextState.Model.State)
+        {
+            Notify(nameof(SubjectIconForeground));
+            Notify(nameof(SubjectSquircleBackground));
+            Notify(nameof(StateForegroundBrush));
+            Notify(nameof(StateBackgroundBrush));
+        }
+        if (prevProviderPath != _providerPathData)
+        {
+            Notify(nameof(ProviderIconPathData));
+            Notify(nameof(ProviderIconGeometry));
+        }
+
+        if (prevDonePath != _donePathData || prevDoneGlyph != DoneActionGlyph)
+        {
+            Notify(nameof(DoneActionPathData));
+            Notify(nameof(DonePathGeometry));
+            Notify(nameof(DoneActionGlyph));
+            Notify(nameof(UseDonePathIconVisibility));
+            Notify(nameof(UseDoneFontIconVisibility));
+            Notify(nameof(DoneIconSource));
+            Notify(nameof(DoneMenuIcon));
+        }
+
+        if (prev.IsInFlight != nextState.IsInFlight || prev.Eligibility != nextState.Eligibility)
+        {
+            Notify(nameof(IsInFlight));
+            Notify(nameof(SupportsDone));
+            Notify(nameof(SupportsResolve));
+            Notify(nameof(SupportsUnsubscribe));
+            Notify(nameof(CanMarkRead));
+            Notify(nameof(CanMarkDone));
+            Notify(nameof(CanResolve));
+            Notify(nameof(CanUnsubscribe));
+            Notify(nameof(DoneVisibility));
+            Notify(nameof(ResolveVisibility));
+            Notify(nameof(UnsubscribeVisibility));
+        }
+
+        if (prev.DoneActionLabel != nextState.DoneActionLabel) Notify(nameof(DoneActionLabel));
+        if (prev.MarkReadLabel != nextState.MarkReadLabel) Notify(nameof(MarkReadLabel));
+        if (prev.OpenInBrowserLabel != nextState.OpenInBrowserLabel) Notify(nameof(OpenInBrowserLabel));
+        if (prev.CopyLinkLabel != nextState.CopyLinkLabel) Notify(nameof(CopyLinkLabel));
+        if (prev.ResolveLabel != nextState.ResolveLabel) Notify(nameof(ResolveLabel));
+        if (prev.UnsubscribeLabel != nextState.UnsubscribeLabel) Notify(nameof(UnsubscribeLabel));
+
+        return true;
+    }
+
+    /// <summary>
+    /// Refreshes relative timestamp strings in place on the 60s live clock without C-ABI queries
+    /// or <c>ListView</c> rebuilds.
+    /// </summary>
+    public bool RefreshRelativeTime(long nowEpochMs, ITextLocalizer loc)
+    {
+        (NotificationItemState updated, bool changed) = _state.RefreshRelativeTime(nowEpochMs, loc);
+        if (!changed)
+        {
+            return false;
+        }
+
+        _state = updated;
+        Notify(nameof(RelativeTime));
+        Notify(nameof(RelativeTimeWithAgo));
+        Notify(nameof(FullUpdatedTimeDisplay));
+        return true;
+    }
+
+    /// <summary>
+    /// Updates in-flight mutation state in place so action buttons disable immediately on click.
+    /// </summary>
+    public void SetInFlight(bool isInFlight)
+    {
+        if (_state.IsInFlight == isInFlight)
+        {
+            return;
+        }
+
+        _state = _state.WithInFlight(isInFlight);
+        Notify(nameof(IsInFlight));
+        Notify(nameof(CanMarkRead));
+        Notify(nameof(CanMarkDone));
+        Notify(nameof(CanResolve));
+        Notify(nameof(CanUnsubscribe));
+    }
+
+    private void ApplyVisuals(NotificationItemState state, LocalizationService loc, bool isDark)
+    {
+        CabiNotification model = state.Model;
 
         (_subjectPathData, SubjectGlyph, SubjectIconForeground, SubjectSquircleBackground) =
             FluentIconHelper.ResolveSubjectVisual(model.SubjectType, model.State, model.SourceCategory, isDark);
 
         _providerPathData = FluentIconHelper.ResolveProviderPathData(model.Forge, model.SourceCategory);
 
-        ProviderBadge = !string.IsNullOrWhiteSpace(providerDisplayName)
-            ? providerDisplayName
-            : model.Forge;
-        (RelativeTime, RelativeTimeWithAgo) = FormatRelativeTimes(model.UpdatedAtEpochMs, loc);
-        FullUpdatedTimeDisplay = FormatFullTimestamp(model.UpdatedAtEpochMs, RelativeTimeWithAgo, loc);
+        (StateForegroundBrush, StateBackgroundBrush) =
+            FluentIconHelper.ResolveSemanticTone(state.StateTone, isDark);
 
-        string? actorLabel = model.DisplayActorLabel;
-        RepoAndActorLine = !string.IsNullOrWhiteSpace(actorLabel)
-            ? $"{CleanRepoFullName} · {actorLabel}"
-            : CleanRepoFullName;
+        (UrgencyForegroundBrush, UrgencyBackgroundBrush) =
+            FluentIconHelper.ResolveSemanticTone(state.UrgencyTone, isDark);
 
-        ReasonBadge = FormatReason(model.Reason, loc);
-        StateBadge = FormatState(model.State, loc);
-        (StateForegroundBrush, StateBackgroundBrush) = FluentIconHelper.ResolveStateVisual(model.State, isDark);
-
-        UrgencyBadge = FormatUrgency(model.Urgency, loc);
-        (UrgencyForegroundBrush, UrgencyBackgroundBrush) = FluentIconHelper.ResolveUrgencyVisual(model.Urgency, isDark);
-
-        // Build calm pill-free typographic row metadata line (omits redundant repo when grouped by REPOSITORY)
-        bool groupedByRepo = string.Equals(activeGroupBy, "REPOSITORY", StringComparison.OrdinalIgnoreCase);
-        var metaParts = new List<string>(4);
-        if (groupedByRepo)
-        {
-            if (!string.IsNullOrWhiteSpace(model.Identifier))
-            {
-                metaParts.Add(model.Identifier.Trim());
-            }
-            if (!string.IsNullOrWhiteSpace(actorLabel))
-            {
-                metaParts.Add(actorLabel);
-            }
-            if (metaParts.Count == 0 && !string.IsNullOrWhiteSpace(ProviderBadge))
-            {
-                metaParts.Add(ProviderBadge);
-            }
-            if (!string.IsNullOrWhiteSpace(ReasonBadge))
-            {
-                metaParts.Add(ReasonBadge);
-            }
-        }
-        else
-        {
-            if (!string.IsNullOrWhiteSpace(CleanRepoFullName))
-            {
-                metaParts.Add(CleanRepoFullName);
-            }
-            if (!string.IsNullOrWhiteSpace(actorLabel))
-            {
-                metaParts.Add(actorLabel);
-            }
-            if (!string.IsNullOrWhiteSpace(ReasonBadge))
-            {
-                metaParts.Add(ReasonBadge);
-            }
-        }
-        CompactListMetaLine = string.Join(" · ", metaParts);
-
-        if (!string.IsNullOrWhiteSpace(model.ActorName))
-        {
-            ActorNameDisplay = model.ActorName;
-            ActorHandleDisplay = actorLabel ?? string.Empty;
-            PersonPictureDisplayName = model.ActorName;
-        }
-        else if (!string.IsNullOrWhiteSpace(actorLabel))
-        {
-            ActorNameDisplay = actorLabel;
-            ActorHandleDisplay = string.Empty;
-            PersonPictureDisplayName = !string.IsNullOrWhiteSpace(model.ActorLogin) ? model.ActorLogin : actorLabel;
-        }
-        else
-        {
-            ActorNameDisplay = ProviderBadge;
-            ActorHandleDisplay = string.Empty;
-            PersonPictureDisplayName = ProviderBadge;
-        }
-
-        if (account is not null)
-        {
-            string cleanHost = FluentIconHelper.SanitizeHostnameForDisplay(account.Hostname, account.Forge);
-            SourceAccountDisplay = $"{ProviderBadge} · {FormatAccountHandle(account)} ({cleanHost})";
-        }
-        else
-        {
-            SourceAccountDisplay = ProviderBadge;
-        }
-
-        ReadStateSyncDescription = IsLocalWatermark
-            ? loc.Get("Detail_ReadStateLocal")
-            : loc.Get("Detail_ReadStateServer");
-
-        (DoneActionLabel, _donePathData, DoneActionGlyph) = Capabilities.IsDestructiveDone
-            ? (loc.Get("Action_DeleteMessage"), null, FluentIconHelper.GlyphDelete)
-            : string.Equals(Capabilities.DoneSemantics, "local_dismiss", StringComparison.OrdinalIgnoreCase)
-                ? (loc.Get("Action_Dismiss"), null, FluentIconHelper.GlyphHide)
-                : (loc.Get("Action_MarkDone"), FluentIconHelper.Archive16, string.Empty);
-
-        MarkReadLabel = loc.Get("Action_MarkRead");
-        OpenInBrowserLabel = loc.Get("Action_OpenInBrowser");
-        CopyLinkLabel = loc.Get("Action_CopyLink");
-        ResolveLabel = loc.Get("Action_Resolve");
-        UnsubscribeLabel = loc.Get("Action_Unsubscribe");
+        (_donePathData, DoneActionGlyph) = state.IsDestructiveDone
+            ? (null, FluentIconHelper.GlyphDelete)
+            : string.Equals(state.DoneSemantics, "local_dismiss", StringComparison.OrdinalIgnoreCase)
+                ? (null, FluentIconHelper.GlyphHide)
+                : (FluentIconHelper.Archive16, string.Empty);
 
         (ChecksMicroGlyph, ChecksForegroundBrush, ChecksBackgroundBrush) =
             FluentIconHelper.ResolveChecksVisual(model.ChecksStatus, model.ChecksFailed, isDark);
 
-        ChecksSummary = Model.ChecksTotal > 0
-            ? loc.Format("Checks_SummaryFormat", Model.ChecksPassed, Model.ChecksFailed, Model.ChecksTotal)
-            : FormatState(Model.ChecksStatus, loc);
-
-        ChecksPassedInlineText = loc.Format("Checks_PassedInline", ChecksPassed);
-        ChecksFailedInlineText = loc.Format("Checks_FailedInline", ChecksFailed);
-        ChecksPendingInlineText = loc.Format("Checks_PendingInline", ChecksPending);
-        ChecksTotalInlineText = loc.Format("Checks_TotalInline", ChecksTotal);
-
-        // Concise 1-line Tray Flyout context
-        if (Model.ChecksTotal > 0)
-        {
-            string checkSnippet = Model.ChecksFailed > 0
-                ? loc.GetPlural("Tray_ChecksFailed", (ulong)Model.ChecksFailed, Model.ChecksFailed, Model.ChecksPassed, Model.ChecksTotal)
-                : loc.GetPlural("Tray_ChecksPassed", (ulong)Model.ChecksTotal, Model.ChecksPassed, Model.ChecksTotal);
-            TrayContextLine = string.IsNullOrWhiteSpace(ReasonBadge)
-                ? checkSnippet
-                : $"{ReasonBadge} · {checkSnippet}";
-        }
-        else if (!string.IsNullOrWhiteSpace(model.Excerpt))
-        {
-            TrayContextLine = model.Excerpt.Replace('\r', ' ').Replace('\n', ' ').Trim();
-        }
-        else if (!string.IsNullOrWhiteSpace(actorLabel))
-        {
-            TrayContextLine = $"{ReasonBadge} · {actorLabel}";
-        }
-        else
-        {
-            TrayContextLine = ReasonBadge;
-        }
-
-        ReviewDecisionLabel = (Model.ReviewDecision ?? string.Empty).ToLowerInvariant() switch
-        {
-            "approved" => loc.Get("Review_Approved"),
-            "changes_requested" => loc.Get("Review_ChangesRequested"),
-            "review_required" => loc.Get("Review_ReviewRequired"),
-            _ => string.Empty,
-        };
         (ReviewDecisionGlyph, ReviewDecisionForegroundBrush, ReviewDecisionBackgroundBrush) =
-            FluentIconHelper.ResolveReviewerVerdictVisual(Model.ReviewDecision, isDark);
-
-        SubIssueSummary = Model.SubIssuesTotal is > 0
-            ? loc.GetPlural("SubIssues_Format", (ulong)Model.SubIssuesTotal.Value, Model.SubIssuesCompleted ?? 0, Model.SubIssuesTotal.Value)
-            : string.Empty;
-
-        StackSummary = HasStackInfo
-            ? loc.Format("StackedPr_Format", Model.StackPosition!.Value, Model.StackDepth!.Value)
-            : string.Empty;
-
-        CommentCountText = Model.CommentCount is > 0
-            ? loc.GetPlural("Comments_Count", (ulong)Model.CommentCount.Value, Model.CommentCount.Value)
-            : string.Empty;
+            FluentIconHelper.ResolveReviewerVerdictVisual(model.ReviewDecision, isDark);
 
         Labels = model.Labels.Select(l => new LabelBadgeViewModel(l, isDark)).ToList();
         Reviewers = model.Reviewers.Select(r => new ReviewerViewModel(r, loc, isDark)).ToList();
@@ -523,175 +560,79 @@ public sealed class NotificationItemViewModel
             .ToList();
     }
 
-    public static string FormatAccountHandle(CabiAccount account)
+    private static bool HasSignificantDifference(NotificationItemState a, NotificationItemState b)
     {
-        return InboxPresentationFormatter.FormatAccountHandle(account.Forge, account.Login);
+        return a.Title != b.Title
+            || a.Unread != b.Unread
+            || a.Model.UpdatedAtEpochMs != b.Model.UpdatedAtEpochMs
+            || a.RelativeTime != b.RelativeTime
+            || a.CompactListMetaLine != b.CompactListMetaLine
+            || a.CleanRepoFullName != b.CleanRepoFullName
+            || a.Excerpt != b.Excerpt
+            || a.StateBadge != b.StateBadge
+            || a.StateTone != b.StateTone
+            || a.UrgencyBadge != b.UrgencyBadge
+            || a.UrgencyTone != b.UrgencyTone
+            || a.ChecksMicroText != b.ChecksMicroText
+            || a.ChecksTone != b.ChecksTone
+            || a.ChecksPassed != b.ChecksPassed
+            || a.ChecksFailed != b.ChecksFailed
+            || a.ChecksTotal != b.ChecksTotal
+            || a.Model.SubjectType != b.Model.SubjectType
+            || a.Model.State != b.Model.State
+            || a.Model.SourceCategory != b.Model.SourceCategory
+            || a.Eligibility != b.Eligibility
+            || a.IsInFlight != b.IsInFlight
+            || a.WrapNotificationTitle != b.WrapNotificationTitle
+            || a.ShowTrayUnreadDot != b.ShowTrayUnreadDot
+            || a.DoneActionLabel != b.DoneActionLabel
+            || a.MarkReadLabel != b.MarkReadLabel
+            || a.OpenInBrowserLabel != b.OpenInBrowserLabel
+            || a.CopyLinkLabel != b.CopyLinkLabel
+            || a.ResolveLabel != b.ResolveLabel
+            || a.UnsubscribeLabel != b.UnsubscribeLabel
+            || a.CommentCountText != b.CommentCountText
+            || a.ReviewDecisionLabel != b.ReviewDecisionLabel
+            || a.SubIssueSummary != b.SubIssueSummary
+            || a.StackSummary != b.StackSummary
+            || a.SourceAccountDisplay != b.SourceAccountDisplay
+            || a.Model.Labels.Count != b.Model.Labels.Count
+            || a.Model.Reviewers.Count != b.Model.Reviewers.Count
+            || a.Model.Reactions.Count != b.Model.Reactions.Count
+            || a.Model.IssueFields.Count != b.Model.IssueFields.Count;
     }
 
-    private static string FormatReason(string reason, LocalizationService loc)
+    private void Notify(string propertyName)
     {
-        return (reason ?? string.Empty).ToLowerInvariant() switch
-        {
-            "agent_session_finished" => loc.Get("Reason_AgentSessionFinished"),
-            "alert" => loc.Get("Reason_Alert"),
-            "approval_requested" => loc.Get("Reason_ApprovalRequested"),
-            "assign" => loc.Get("Reason_Assigned"),
-            "attention_requested" => loc.Get("Reason_AttentionRequested"),
-            "author" => loc.Get("Reason_Author"),
-            "broadcast" => loc.Get("Reason_Broadcast"),
-            "ci_activity" => loc.Get("Reason_CiActivity"),
-            "comment" => loc.Get("Reason_Comment"),
-            "invitation" => loc.Get("Reason_Invitation"),
-            "manual" => loc.Get("Reason_Manual"),
-            "member_feature_requested" => loc.Get("Reason_MemberFeatureRequested"),
-            "mention" => loc.Get("Reason_Mention"),
-            "reply" => loc.Get("Reason_Reply"),
-            "review_requested" => loc.Get("Reason_ReviewRequested"),
-            "security_advisory_credit" => loc.Get("Reason_SecurityAdvisoryCredit"),
-            "security_alert" => loc.Get("Reason_SecurityAlert"),
-            "state_change" => loc.Get("Reason_StateChange"),
-            "subscribed" => loc.Get("Reason_Subscribed"),
-            "team_mention" => loc.Get("Reason_TeamMention"),
-            "other" => loc.Get("Reason_Other"),
-            _ => string.IsNullOrWhiteSpace(reason) ? string.Empty : reason.Replace('_', ' '),
-        };
-    }
-
-    private static string FormatState(string? state, LocalizationService loc)
-    {
-        if (string.IsNullOrWhiteSpace(state))
-        {
-            return string.Empty;
-        }
-
-        return state.ToLowerInvariant() switch
-        {
-            "open" => loc.Get("State_Open"),
-            "reopened" => loc.Get("State_Reopened"),
-            "merged" => loc.Get("State_Merged"),
-            "closed" => loc.Get("State_Closed"),
-            "completed" => loc.Get("State_Completed"),
-            "duplicate" => loc.Get("State_Duplicate"),
-            "not_planned" => loc.Get("State_NotPlanned"),
-            "draft" => loc.Get("State_Draft"),
-            "resolved" => loc.Get("State_Resolved"),
-            "unresolved" => loc.Get("State_Unresolved"),
-            "answered" => loc.Get("State_Answered"),
-            "outdated" => loc.Get("State_Outdated"),
-            "action_required" => loc.Get("State_ActionRequired"),
-            "cancelled" => loc.Get("State_Cancelled"),
-            "failure" or "failed" => loc.Get("State_Failed"),
-            "success" or "passing" => loc.Get("State_Passing"),
-            "in_progress" => loc.Get("State_InProgress"),
-            "pending" => loc.Get("State_Pending"),
-            "queued" => loc.Get("State_Queued"),
-            "requested" => loc.Get("State_Requested"),
-            "skipped" => loc.Get("State_Skipped"),
-            "stale" => loc.Get("State_Stale"),
-            "timed_out" => loc.Get("State_TimedOut"),
-            "waiting" => loc.Get("State_Waiting"),
-            "merge_queue" => loc.Get("State_MergeQueue"),
-            "unknown" => loc.Get("State_Unknown"),
-            _ => CultureInfo.InvariantCulture.TextInfo.ToTitleCase(state.Replace('_', ' ')),
-        };
-    }
-
-    internal static string FormatUrgency(string urgency, LocalizationService loc)
-    {
-        return InboxPresentationFormatter.FormatUrgency(urgency, loc.Get);
-    }
-
-    internal static string FormatSourceCategory(string? category, string fallback, LocalizationService loc)
-    {
-        return InboxPresentationFormatter.FormatSourceCategory(category, fallback, loc.Get);
-    }
-
-    internal static string FormatGroupDateTitle(string rawDate, LocalizationService loc)
-    {
-        return InboxPresentationFormatter.FormatGroupDateTitle(rawDate, loc.Get, loc.Culture);
-    }
-
-    private static (string Compact, string WithAgo) FormatRelativeTimes(long epochMs, LocalizationService loc)
-    {
-        if (epochMs <= 0)
-        {
-            return (string.Empty, string.Empty);
-        }
-
-        DateTimeOffset dt = DateTimeOffset.FromUnixTimeMilliseconds(epochMs);
-        TimeSpan delta = DateTimeOffset.UtcNow - dt;
-        if (delta.TotalMinutes < 1)
-        {
-            string now = loc.Get("Time_Now");
-            return (now, now);
-        }
-        if (delta.TotalMinutes < 60)
-        {
-            string compact = loc.Format("Time_MinutesAgo", (int)delta.TotalMinutes);
-            return (compact, loc.Format("Time_RelativeAgo", compact));
-        }
-        if (delta.TotalHours < 24)
-        {
-            string compact = loc.Format("Time_HoursAgo", (int)delta.TotalHours);
-            return (compact, loc.Format("Time_RelativeAgo", compact));
-        }
-        if (delta.TotalDays < 30)
-        {
-            string compact = loc.Format("Time_DaysAgo", (int)delta.TotalDays);
-            return (compact, loc.Format("Time_RelativeAgo", compact));
-        }
-
-        string shortDate = FormatLocalizedDate(dt.LocalDateTime, loc.Get("Date_ShortFormat"), "m", loc.Culture);
-        return (shortDate, shortDate);
-    }
-
-    private static string FormatFullTimestamp(long epochMs, string relativeWithAgo, LocalizationService loc)
-    {
-        if (epochMs <= 0) return relativeWithAgo;
-        DateTimeOffset dt = DateTimeOffset.FromUnixTimeMilliseconds(epochMs);
-        string formatted = FormatLocalizedDate(dt.LocalDateTime, loc.Get("Date_FullFormat"), "g", loc.Culture);
-        TimeSpan delta = DateTimeOffset.UtcNow - dt;
-        if (delta.TotalDays >= 30 || string.IsNullOrEmpty(relativeWithAgo))
-        {
-            return formatted;
-        }
-        return $"{formatted} · {relativeWithAgo}";
-    }
-
-    internal static string FormatLocalizedDate(
-        DateTime localTime,
-        string pattern,
-        string fallbackStandardFormat,
-        CultureInfo culture)
-    {
-        return InboxPresentationFormatter.FormatLocalizedDate(localTime, pattern, fallbackStandardFormat, culture);
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(propertyName));
     }
 }
 
 /// <summary>
 /// Grouped notification collection compatible with WinUI 3 <c>CollectionViewSource</c>
-/// (<c>IsSourceGrouped="True"</c>).
+/// (<c>IsSourceGrouped="True"</c>) supporting keyed incremental reconciliation via
+/// <see cref="InboxDiffEngine"/> without tearing down group headers or containers.
 /// </summary>
 public sealed class NotificationGroupViewModel : ObservableCollection<NotificationItemViewModel>
 {
     public string Key { get; }
-    public string GroupBy { get; }
-    public string Title { get; }
-    public string RawGroupTitle { get; }
-    public string Subtitle { get; }
-    public string? AccountId { get; }
-    public string? Forge { get; }
-    public ulong UnreadCount { get; }
+    public string GroupBy { get; private set; } = string.Empty;
+    public string Title { get; private set; } = string.Empty;
+    public string RawGroupTitle { get; private set; } = string.Empty;
+    public string Subtitle { get; private set; } = string.Empty;
+    public string? AccountId { get; private set; }
+    public string? Forge { get; private set; }
+    public ulong UnreadCount { get; private set; }
     public string UnreadCountText => InboxPresentationFormatter.FormatGroupUnreadCountText(UnreadCount);
     public Visibility UnreadCountVisibility => UnreadCount > 0 ? Visibility.Visible : Visibility.Collapsed;
-    public SolidColorBrush HeaderBackgroundBrush { get; }
+    public SolidColorBrush HeaderBackgroundBrush { get; private set; } = ThemePaletteManager.TransparentBrush;
     public bool CanBulkAct =>
         string.Equals(GroupBy, "REPOSITORY", StringComparison.OrdinalIgnoreCase)
         && !string.IsNullOrWhiteSpace(AccountId);
     public Visibility BulkActionsVisibility => CanBulkAct ? Visibility.Visible : Visibility.Collapsed;
-    public Visibility BulkDoneVisibility { get; }
-    public string MarkGroupReadTooltip { get; }
-    public string MarkGroupDoneTooltip { get; }
+    public Visibility BulkDoneVisibility { get; private set; }
+    public string MarkGroupReadTooltip { get; private set; } = string.Empty;
+    public string MarkGroupDoneTooltip { get; private set; } = string.Empty;
 
     public NotificationGroupViewModel(
         CabiNotificationGroup group,
@@ -701,7 +642,9 @@ public sealed class NotificationGroupViewModel : ObservableCollection<Notificati
         bool isDark = false,
         bool wrapNotificationTitle = false,
         bool isDarkDimmed = false,
-        bool stickyHeadersEnabled = true)
+        bool stickyHeadersEnabled = true,
+        Func<string, bool>? isInFlight = null,
+        long? nowEpochMs = null)
         : base(group.Notifications.Select(n =>
             new NotificationItemViewModel(
                 n,
@@ -712,34 +655,139 @@ public sealed class NotificationGroupViewModel : ObservableCollection<Notificati
                 wrapNotificationTitle: wrapNotificationTitle,
                 providerDisplayName: providersById.TryGetValue(n.Forge, out CabiProviderDescriptor? desc)
                     ? desc.DisplayName
-                    : n.Forge)))
+                    : n.Forge,
+                isInFlight: isInFlight?.Invoke(n.CompositeKey) ?? false,
+                nowEpochMs: nowEpochMs)))
     {
         Key = group.Key;
-        GroupBy = group.GroupBy;
-        RawGroupTitle = group.Title;
-        Title = InboxPresentationFormatter.ResolveGroupTitle(
+        UpdateHeader(group, accountsById, providersById, loc, isDark, isDarkDimmed, stickyHeadersEnabled, notify: false);
+    }
+
+    public bool UpdateHeader(
+        CabiNotificationGroup group,
+        IReadOnlyDictionary<string, CabiAccount> accountsById,
+        IReadOnlyDictionary<string, CabiProviderDescriptor> providersById,
+        LocalizationService loc,
+        bool isDark,
+        bool isDarkDimmed,
+        bool stickyHeadersEnabled,
+        bool notify = true)
+    {
+        string nextTitle = InboxPresentationFormatter.ResolveGroupTitle(
             group,
             accountsById,
             providersById,
             loc.Get,
             loc.Culture,
             FluentIconHelper.SanitizeContainerDisplayName);
-        Subtitle = group.Subtitle ?? string.Empty;
-        AccountId = group.AccountId;
-        Forge = group.Forge;
-        UnreadCount = group.UnreadCount;
-        HeaderBackgroundBrush = FluentIconHelper.ResolveStickyGroupHeaderBrush(
+        string nextSubtitle = group.Subtitle ?? string.Empty;
+        SolidColorBrush nextHeaderBrush = FluentIconHelper.ResolveStickyGroupHeaderBrush(
             stickyHeadersEnabled,
             isDark,
             isDarkDimmed);
+        string nextReadTooltip = loc.Get("Action_MarkGroupRead");
+        string nextDoneTooltip = loc.Get("Action_MarkGroupDone");
 
-        MarkGroupReadTooltip = loc.Get("Action_MarkGroupRead");
-        MarkGroupDoneTooltip = loc.Get("Action_MarkGroupDone");
-
+        bool nextCanBulkAct = string.Equals(group.GroupBy, "REPOSITORY", StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(group.AccountId);
         bool supportsNonDestructiveDone = !string.IsNullOrWhiteSpace(group.AccountId)
             && accountsById.TryGetValue(group.AccountId, out CabiAccount? owner)
             && owner.Capabilities.IsSafeForAutoDone;
-        BulkDoneVisibility = CanBulkAct && supportsNonDestructiveDone ? Visibility.Visible : Visibility.Collapsed;
+        Visibility nextBulkDoneVis = nextCanBulkAct && supportsNonDestructiveDone
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        bool changed = false;
+
+        if (!string.Equals(GroupBy, group.GroupBy, StringComparison.Ordinal) ||
+            !string.Equals(AccountId, group.AccountId, StringComparison.Ordinal))
+        {
+            GroupBy = group.GroupBy;
+            AccountId = group.AccountId;
+            changed = true;
+            if (notify)
+            {
+                Raise(nameof(GroupBy));
+                Raise(nameof(AccountId));
+                Raise(nameof(CanBulkAct));
+                Raise(nameof(BulkActionsVisibility));
+            }
+        }
+
+        if (!string.Equals(RawGroupTitle, group.Title, StringComparison.Ordinal))
+        {
+            RawGroupTitle = group.Title;
+            changed = true;
+            if (notify) Raise(nameof(RawGroupTitle));
+        }
+
+        if (!string.Equals(Title, nextTitle, StringComparison.Ordinal))
+        {
+            Title = nextTitle;
+            changed = true;
+            if (notify) Raise(nameof(Title));
+        }
+
+        if (!string.Equals(Subtitle, nextSubtitle, StringComparison.Ordinal))
+        {
+            Subtitle = nextSubtitle;
+            changed = true;
+            if (notify) Raise(nameof(Subtitle));
+        }
+
+        if (!string.Equals(Forge, group.Forge, StringComparison.Ordinal))
+        {
+            Forge = group.Forge;
+            changed = true;
+            if (notify) Raise(nameof(Forge));
+        }
+
+        if (UnreadCount != group.UnreadCount)
+        {
+            UnreadCount = group.UnreadCount;
+            changed = true;
+            if (notify)
+            {
+                Raise(nameof(UnreadCount));
+                Raise(nameof(UnreadCountText));
+                Raise(nameof(UnreadCountVisibility));
+            }
+        }
+
+        if (!ReferenceEquals(HeaderBackgroundBrush, nextHeaderBrush))
+        {
+            HeaderBackgroundBrush = nextHeaderBrush;
+            changed = true;
+            if (notify) Raise(nameof(HeaderBackgroundBrush));
+        }
+
+        if (BulkDoneVisibility != nextBulkDoneVis)
+        {
+            BulkDoneVisibility = nextBulkDoneVis;
+            changed = true;
+            if (notify) Raise(nameof(BulkDoneVisibility));
+        }
+
+        if (!string.Equals(MarkGroupReadTooltip, nextReadTooltip, StringComparison.Ordinal))
+        {
+            MarkGroupReadTooltip = nextReadTooltip;
+            changed = true;
+            if (notify) Raise(nameof(MarkGroupReadTooltip));
+        }
+
+        if (!string.Equals(MarkGroupDoneTooltip, nextDoneTooltip, StringComparison.Ordinal))
+        {
+            MarkGroupDoneTooltip = nextDoneTooltip;
+            changed = true;
+            if (notify) Raise(nameof(MarkGroupDoneTooltip));
+        }
+
+        return changed;
+    }
+
+    private void Raise(string propertyName)
+    {
+        OnPropertyChanged(new PropertyChangedEventArgs(propertyName));
     }
 }
 

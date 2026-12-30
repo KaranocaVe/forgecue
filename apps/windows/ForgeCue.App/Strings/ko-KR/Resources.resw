@@ -527,4 +527,30 @@
   <data name="Settings_ImportGitify_Placeholder" xml:space="preserve"><value>C:\경로\gitify-config.json</value></data>
   <data name="Settings_ReadOnlyConfigTitle" xml:space="preserve"><value>설정이 읽기 전용입니다</value></data>
   <data name="Settings_ReadOnlyConfigMessage" xml:space="preserve"><value>config.json이 읽기 전용이거나 더 최신 스키마 버전을 사용하는 동안에는 설정을 변경할 수 없습니다. 고급 탭에서 다시 불러오기 또는 설정 파일 재설정을 사용해 복구하세요.</value></data>
+  <data name="Confirm_MarkAllDoneTitle" xml:space="preserve"><value>모든 알림을 완료로 표시할까요?</value></data>
+  <data name="Confirm_MarkAllDoneBody" xml:space="preserve"><value>안전한 완료 방식을 지원하는 공급자의 모든 해당 알림을 보관하거나 닫습니다. Gotify와 같은 원격 삭제 공급자에는 영향을 주지 않습니다.</value></data>
+  <data name="Time_WeeksAgo" xml:space="preserve"><value>{0}주</value></data>
+  <data name="Time_MonthsAgo" xml:space="preserve"><value>{0}개월</value></data>
+  <data name="Time_YearsAgo" xml:space="preserve"><value>{0}년</value></data>
+  <data name="Error_BadCredentials" xml:space="preserve"><value>인증에 실패했습니다. 설정에서 토큰을 확인하거나 갱신하세요.</value></data>
+  <data name="Error_MissingScopes" xml:space="preserve"><value>토큰에 필요한 API 권한 범위가 없습니다. 설정에서 권한을 업데이트하세요.</value></data>
+  <data name="Error_SsoRequired" xml:space="preserve"><value>이 계정을 동기화하려면 먼저 SAML SSO 승인이 필요합니다.</value></data>
+  <data name="Error_IpAllowlist" xml:space="preserve"><value>조직의 IP 허용 목록에 의해 액세스가 차단되었습니다.</value></data>
+  <data name="Error_ActionForbidden" xml:space="preserve"><value>권한이 부족하여 원격 서비스가 이 작업을 거부했습니다.</value></data>
+  <data name="Error_RateLimited" xml:space="preserve"><value>API 요청 한도에 도달했습니다. 대기 시간이 지나면 동기화가 자동으로 재개됩니다.</value></data>
+  <data name="Error_RateLimitedRetry" xml:space="preserve"><value>API 요청 한도에 도달했습니다. {0}초 후 다시 시도하세요.</value></data>
+  <data name="Error_Network" xml:space="preserve"><value>원격 서비스에 연결하는 중 네트워크 오류가 발생했습니다. 연결을 확인하고 다시 시도하세요.</value></data>
+  <data name="Error_Offline" xml:space="preserve"><value>현재 오프라인 상태입니다. 연결이 복구되면 ForgeCue가 자동으로 동기화합니다.</value></data>
+  <data name="Error_Timeout" xml:space="preserve"><value>원격 서비스의 응답을 기다리는 중 시간이 초과되었습니다.</value></data>
+  <data name="Error_ServerError" xml:space="preserve"><value>원격 서비스에서 서버 오류를 반환했습니다. 잠시 후 다시 시도하세요.</value></data>
+  <data name="Error_NotFound" xml:space="preserve"><value>요청한 알림 또는 리소스를 찾을 수 없습니다.</value></data>
+  <data name="Error_Validation" xml:space="preserve"><value>입력값 또는 구성 값이 올바르지 않습니다. 내용을 확인하고 다시 시도하세요.</value></data>
+  <data name="Error_Storage" xml:space="preserve"><value>알림 상태를 저장하는 중 로컬 저장소 오류가 발생했습니다.</value></data>
+  <data name="Error_CredentialStore" xml:space="preserve"><value>Windows 자격 증명 저장소를 사용할 수 없습니다. Windows 세션을 확인하고 다시 시도하세요.</value></data>
+  <data name="Error_Config" xml:space="preserve"><value>구성 파일이 잘못되었거나 읽을 수 없습니다.</value></data>
+  <data name="Error_ConfigReadOnly" xml:space="preserve"><value>구성 파일이 읽기 전용이므로 수정할 수 없습니다.</value></data>
+  <data name="Error_NotRunning" xml:space="preserve"><value>동기화 엔진이 아직 실행 중이 아닙니다. 잠시 후 다시 시도하세요.</value></data>
+  <data name="Error_Cancelled" xml:space="preserve"><value>작업이 취소되었습니다.</value></data>
+  <data name="Error_Unsupported" xml:space="preserve"><value>선택한 공급자에서는 이 작업을 지원하지 않습니다.</value></data>
+  <data name="Error_Unknown" xml:space="preserve"><value>예기치 않은 오류가 발생했습니다.</value></data>
 </root>

@@ -28,7 +28,7 @@ public sealed class ClientIntegrationTests
     [Fact]
     public void ContractVersion_And_ActiveEngineCount_Lifecycle()
     {
-        Assert.Equal("0.7.0", ForgeCueClient.ContractVersion);
+        Assert.Equal("0.8.0", ForgeCueClient.ContractVersion);
 
         ulong baseline = ForgeCueClient.ActiveEngineCount;
         using (var client = CreateInMemoryClient())
@@ -157,9 +157,314 @@ public sealed class ClientIntegrationTests
         {
             ActiveBatchKeys = partialWithdraw.NextActiveBatchKeys,
             RemovedKeys = ["acc1:3", "acc1:4"],
+            HasRemainingUnread = true,
         });
         Assert.Contains("forgecue-batch", finalWithdraw.WithdrawIds);
         Assert.Empty(finalWithdraw.NextActiveBatchKeys);
+
+        // HasRemainingUnread = false withdraws active batch immediately even when only a subset of keys cleared
+        CabiDeliveryPlan inboxZeroWithdraw = ForgeCueClient.PlanNotificationDelivery(new PlanNotificationDeliveryRequest
+        {
+            ActiveBatchKeys = ["acc1:1", "acc1:2", "acc1:3", "acc1:4"],
+            RemovedKeys = ["acc1:1"],
+            HasRemainingUnread = false,
+        });
+        Assert.Contains("acc1:1", inboxZeroWithdraw.WithdrawIds);
+        Assert.Contains("forgecue-batch", inboxZeroWithdraw.WithdrawIds);
+        Assert.Empty(inboxZeroWithdraw.NextActiveBatchKeys);
+    }
+
+    [Fact]
+    public void Contract080_StatelessPresentationHelpers_RoundtripAcrossCabi()
+    {
+        // 1. ParseFilterTokenList (whitespace, commas, quotes, dedupe, error handling)
+        List<string> tokens = ForgeCueClient.ParseFilterTokenList(
+            "ORG:Acme, repo:\"my repo\"  org:acme  author:alice");
+        Assert.Equal(["org:Acme", "repo:\"my repo\"", "author:alice"], tokens);
+        Assert.Empty(ForgeCueClient.ParseFilterTokenList("   ,  "));
+        ForgeCueException badTokens = Assert.Throws<ForgeCueException>(() =>
+            ForgeCueClient.ParseFilterTokenList("repo:\"unterminated"));
+        Assert.Equal("invalid_input", badTokens.Code);
+
+        // 2. ClassifyRelativeTime (buckets + calendar cutoff + future skew)
+        long now = new DateTimeOffset(2026, 6, 20, 12, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        const long sec = 1_000L;
+        const long min = 60L * sec;
+        const long hour = 60L * min;
+        const long day = 24L * hour;
+
+        Assert.Equal("just_now", ForgeCueClient.ClassifyRelativeTime(now + 5 * sec, now).Bucket);
+        Assert.Equal("just_now", ForgeCueClient.ClassifyRelativeTime(now - 30 * sec, now).Bucket);
+
+        CabiRelativeTime mins = ForgeCueClient.ClassifyRelativeTime(now - 7 * min, now);
+        Assert.Equal("minutes", mins.Bucket);
+        Assert.Equal(7UL, mins.Count);
+
+        CabiRelativeTime hrs = ForgeCueClient.ClassifyRelativeTime(now - 5 * hour, now);
+        Assert.Equal("hours", hrs.Bucket);
+        Assert.Equal(5UL, hrs.Count);
+
+        CabiRelativeTime days = ForgeCueClient.ClassifyRelativeTime(now - 6 * day, now);
+        Assert.Equal("days", days.Bucket);
+        Assert.Equal(6UL, days.Count);
+
+        CabiRelativeTime weeks = ForgeCueClient.ClassifyRelativeTime(now - 21 * day, now, useCalendarAfterDays: 30);
+        Assert.Equal("weeks", weeks.Bucket);
+        Assert.Equal(3UL, weeks.Count);
+
+        CabiRelativeTime months = ForgeCueClient.ClassifyRelativeTime(now - 95 * day, now, useCalendarAfterDays: null);
+        Assert.Equal("months", months.Bucket);
+        Assert.Equal(3UL, months.Count);
+
+        CabiRelativeTime years = ForgeCueClient.ClassifyRelativeTime(now - 740 * day, now, useCalendarAfterDays: null);
+        Assert.Equal("years", years.Bucket);
+        Assert.Equal(2UL, years.Count);
+
+        CabiRelativeTime cal = ForgeCueClient.ClassifyRelativeTime(now - 45 * day, now, useCalendarAfterDays: 30);
+        Assert.Equal("calendar_date", cal.Bucket);
+        Assert.Equal(2026, cal.Year);
+        Assert.Equal(5U, cal.Month);
+        Assert.Equal(6U, cal.Day);
+
+        // 3. ClassifyDateGroup
+        CabiDateGroup? dgToday = ForgeCueClient.ClassifyDateGroup("2026-12-30", "2026-12-30");
+        Assert.NotNull(dgToday);
+        Assert.Equal("today", dgToday!.Bucket);
+
+        CabiDateGroup? dgYest = ForgeCueClient.ClassifyDateGroup("2026-12-29", "2026-12-30");
+        Assert.NotNull(dgYest);
+        Assert.Equal("yesterday", dgYest!.Bucket);
+
+        CabiDateGroup? dgSameYear = ForgeCueClient.ClassifyDateGroup("2026-11-15", "2026-12-30");
+        Assert.NotNull(dgSameYear);
+        Assert.Equal("same_year", dgSameYear!.Bucket);
+        Assert.Equal(11U, dgSameYear.Month);
+        Assert.Equal(15U, dgSameYear.Day);
+
+        CabiDateGroup? dgOtherYear = ForgeCueClient.ClassifyDateGroup("2025-07-04", "2026-12-30");
+        Assert.NotNull(dgOtherYear);
+        Assert.Equal("other_year", dgOtherYear!.Bucket);
+        Assert.Equal(2025, dgOtherYear.Year);
+        Assert.Equal(7U, dgOtherYear.Month);
+        Assert.Equal(4U, dgOtherYear.Day);
+
+        Assert.Null(ForgeCueClient.ClassifyDateGroup("not-a-date", "2026-12-30"));
+
+        // 4. ClassifyBatchDone
+        CabiBatchDoneSummary emptyBatch = ForgeCueClient.ClassifyBatchDone([]);
+        Assert.Equal(0UL, emptyBatch.EligibleCount);
+        Assert.Equal("none", emptyBatch.DominantSemantics);
+        Assert.False(emptyBatch.RequiresConfirmation);
+
+        CabiBatchDoneSummary mixedBatch = ForgeCueClient.ClassifyBatchDone(
+        [
+            new CabiBatchDoneItem
+            {
+                AccountId = "gh:1",
+                Eligibility = new CabiActionEligibility
+                {
+                    CanMarkDone = true,
+                    IsSafeForAutoDone = true,
+                    DoneSemantics = "archive_inbox",
+                },
+            },
+            new CabiBatchDoneItem
+            {
+                AccountId = "gotify:1",
+                Eligibility = new CabiActionEligibility
+                {
+                    CanMarkDone = true,
+                    IsDestructiveDone = true,
+                    DoneSemantics = "delete_remote",
+                },
+            },
+            new CabiBatchDoneItem
+            {
+                AccountId = "gotify:2",
+                Eligibility = new CabiActionEligibility
+                {
+                    CanMarkDone = true,
+                    IsDestructiveDone = true,
+                    DoneSemantics = "delete_remote",
+                },
+            },
+            new CabiBatchDoneItem
+            {
+                AccountId = "gitlab:1",
+                Eligibility = new CabiActionEligibility
+                {
+                    CanMarkDone = false,
+                    DoneSemantics = "none",
+                },
+            },
+        ]);
+        Assert.Equal(3UL, mixedBatch.EligibleCount);
+        Assert.Equal(2UL, mixedBatch.DestructiveCount);
+        Assert.Equal(1UL, mixedBatch.SafeCount);
+        Assert.Equal(2UL, mixedBatch.DistinctDestructiveAccounts);
+        Assert.True(mixedBatch.IsMixedDestructive);
+        Assert.True(mixedBatch.RequiresConfirmation);
+
+        // 5. IsNetworkHostLabel
+        Assert.True(ForgeCueClient.IsNetworkHostLabel("localhost"));
+        Assert.True(ForgeCueClient.IsNetworkHostLabel("localhost:8080"));
+        Assert.True(ForgeCueClient.IsNetworkHostLabel("127.0.0.1"));
+        Assert.True(ForgeCueClient.IsNetworkHostLabel("127.0.0.1:54321"));
+        Assert.True(ForgeCueClient.IsNetworkHostLabel("[::1]:8080"));
+        Assert.True(ForgeCueClient.IsNetworkHostLabel("::1"));
+        Assert.False(ForgeCueClient.IsNetworkHostLabel("github.com"));
+        Assert.False(ForgeCueClient.IsNetworkHostLabel("octocat"));
+        Assert.False(ForgeCueClient.IsNetworkHostLabel(null));
+
+        // 6. AvatarPaletteIndex
+        uint idx1 = ForgeCueClient.AvatarPaletteIndex("octocat", 12);
+        uint idx2 = ForgeCueClient.AvatarPaletteIndex("octocat", 12);
+        Assert.Equal(idx1, idx2);
+        Assert.InRange(idx1, 0U, 11U);
+        Assert.Equal(0U, ForgeCueClient.AvatarPaletteIndex("octocat", 0));
+        Assert.Equal(0U, ForgeCueClient.AvatarPaletteIndex(null, 12));
+
+        // 7. WcagAdjustedLabelRgb
+        CabiRgb? darkAdjusted = ForgeCueClient.WcagAdjustedLabelRgb("111111", isDark: true);
+        Assert.NotNull(darkAdjusted);
+        Assert.True(darkAdjusted!.R > 0x40, "Expected dark-mode contrast lightening for #111111");
+
+        CabiRgb? lightAdjusted = ForgeCueClient.WcagAdjustedLabelRgb("#eeeeee", isDark: false);
+        Assert.NotNull(lightAdjusted);
+        Assert.True(lightAdjusted!.R < 0xA0, "Expected light-mode contrast darkening for #eeeeee");
+
+        Assert.Null(ForgeCueClient.WcagAdjustedLabelRgb("nothex", isDark: true));
+
+        // 8. SemanticTone
+        Assert.Equal("merged", ForgeCueClient.SemanticTone("subject_state", "merged", "PullRequest"));
+        Assert.Equal("positive", ForgeCueClient.SemanticTone("subject_state", "open", "PullRequest"));
+        Assert.Equal("critical", ForgeCueClient.SemanticTone("urgency", "urgent"));
+        Assert.Equal("warning", ForgeCueClient.SemanticTone("urgency", "high"));
+        Assert.Equal("positive", ForgeCueClient.SemanticTone("check_status", "success"));
+        Assert.Equal("critical", ForgeCueClient.SemanticTone("check_status", "failure"));
+        Assert.Equal("positive", ForgeCueClient.SemanticTone("review_decision", "approved"));
+        Assert.Equal("critical", ForgeCueClient.SemanticTone("review_decision", "changes_requested"));
+
+        ForgeCueException badKind = Assert.Throws<ForgeCueException>(() =>
+            ForgeCueClient.SemanticTone("invalid_kind", "open"));
+        Assert.Equal("invalid_input", badKind.Code);
+    }
+
+    [Fact]
+    public async Task Contract080_AsyncConfigReloadImportReset_And_FacetCountsFiltered()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"forgecue-cabi080-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        string cfgPath = Path.Combine(tempDir, "config.json");
+        string gitifyPath = Path.Combine(tempDir, "gitify.json");
+
+        try
+        {
+            using var server = new LoopbackMockForgeServer();
+            await using var client = new ForgeCueClient(new CabiEngineConfig
+            {
+                StorageDir = tempDir,
+                ConfigPath = cfgPath,
+                InMemoryStorage = false,
+                InMemoryCredentials = true,
+                EnableBackgroundScheduler = false,
+            });
+            await client.StartAsync();
+
+            // Patch settings and test ReloadConfigAsync
+            await client.PatchConfigAsync(new { settings = new { fetchIntervalMs = 240_000UL }, filters = new { hideBots = true } });
+            ForgeCueConfigDocument reloaded = await client.ReloadConfigAsync();
+            Assert.Equal(240_000UL, reloaded.Settings.FetchIntervalMs);
+            Assert.True(reloaded.Filters.HideBots);
+
+            // Test ImportGitifyConfigAsync
+            await File.WriteAllTextAsync(gitifyPath, """
+                {
+                  "settings": {
+                    "participating": true,
+                    "playSound": false
+                  }
+                }
+                """);
+            List<string> warnings = await client.ImportGitifyConfigAsync(gitifyPath);
+            Assert.NotNull(warnings);
+            ForgeCueConfigDocument afterImport = client.GetConfig();
+            Assert.True(afterImport.Settings.Participating);
+            Assert.False(afterImport.Platform.PlaySound);
+
+            // Patch settings & filters after Gitify import so ResetSettingsAsync proves
+            // preferences reset while filters are preserved.
+            await client.PatchConfigAsync(new { settings = new { fetchIntervalMs = 240_000UL }, filters = new { hideBots = true } });
+
+            // Test ResetSettingsAsync (preserves filters while resetting settings)
+            ForgeCueConfigDocument afterResetSettings = await client.ResetSettingsAsync();
+            Assert.Equal(60_000UL, afterResetSettings.Settings.FetchIntervalMs);
+            Assert.True(afterResetSettings.Filters.HideBots);
+
+            // Test ResetConfigFileAsync (resets entire config including filters)
+            ForgeCueConfigDocument afterResetFile = await client.ResetConfigFileAsync();
+            Assert.False(afterResetFile.Filters.HideBots);
+
+            // Test FacetCountsFiltered across unread and read notifications + 0.8.0 DTO fields
+            CabiAccount gitlab = await client.AddAccountPatAsync(new AddAccountPatRequest
+            {
+                Forge = "gitlab",
+                Hostname = server.BaseUrl,
+                Token = "glpat-facet-filter-token",
+            });
+            Assert.Equal("@karano", gitlab.DisplayHandle);
+
+            CabiAccount feed = await client.AddAccountPublicAsync(new AddAccountPublicRequest
+            {
+                Forge = "feed",
+                Hostname = $"{server.BaseUrl}/feed.atom",
+            });
+            Assert.False(string.IsNullOrWhiteSpace(feed.DisplayHandle));
+
+            await client.RefreshAsync(force: true);
+
+            List<CabiNotification> allBefore = client.QueryNotifications();
+            Assert.True(allBefore.Count >= 2);
+            CabiNotification feedNotif = Assert.Single(allBefore, n => n.AccountId == feed.Id);
+            Assert.True(feedNotif.Eligibility.CanMarkRead);
+            Assert.True(feedNotif.Eligibility.CanMarkDone);
+            Assert.Equal("local_dismiss", feedNotif.Eligibility.DoneSemantics);
+            Assert.False(string.IsNullOrWhiteSpace(feedNotif.StateTone));
+            Assert.False(string.IsNullOrWhiteSpace(feedNotif.UrgencyTone));
+
+            // Enable delayNotificationState so marking read retains the item in memory with unread=false
+            await client.PatchConfigAsync(new { settings = new { delayNotificationState = true } });
+
+            // Mark the feed notification read so we have both read and unread notifications
+            await client.MarkAsReadAsync(feed.Id, [feedNotif.Id]);
+
+            CabiFacetCounts allFacets = client.GetFacetCountsFiltered(null);
+            CabiFacetCounts unreadFacets = client.GetFacetCountsFiltered(true);
+            CabiFacetCounts readFacets = client.GetFacetCountsFiltered(false);
+
+            ulong allForgeTotal = allFacets.Forges.Aggregate(0UL, static (acc, e) => acc + e.Count);
+            ulong unreadForgeTotal = unreadFacets.Forges.Aggregate(0UL, static (acc, e) => acc + e.Count);
+            ulong readForgeTotal = readFacets.Forges.Aggregate(0UL, static (acc, e) => acc + e.Count);
+
+            Assert.Equal(allForgeTotal, unreadForgeTotal + readForgeTotal);
+            Assert.Contains(unreadFacets.Forges, f => f.Key == "gitlab" && f.Count > 0);
+            Assert.DoesNotContain(unreadFacets.Forges, f => f.Key == "feed" && f.Count > 0);
+            Assert.Contains(readFacets.Forges, f => f.Key == "feed" && f.Count > 0);
+        }
+        finally
+        {
+            try
+            {
+                if (Directory.Exists(tempDir))
+                {
+                    Directory.Delete(tempDir, recursive: true);
+                }
+            }
+            catch
+            {
+                // Ignore temp cleanup errors.
+            }
+        }
     }
 
     [Fact]

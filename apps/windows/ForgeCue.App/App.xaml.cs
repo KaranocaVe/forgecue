@@ -29,6 +29,7 @@ public partial class App : Application
     public App()
     {
         InitializeComponent();
+        ThemePaletteManager.EnsureRegistered();
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
@@ -38,7 +39,7 @@ public partial class App : Application
             System.Diagnostics.Debug.WriteLine($"ForgeCue launch failed: {ex}");
             if (_controller is not null)
             {
-                _controller.ReportError(ex.Message);
+                _controller.ReportException(ex);
             }
             else
             {
@@ -199,7 +200,7 @@ public partial class App : Application
                 {
                     await _controller.RefreshAsync(force: true);
                 }
-            }, ex => _controller?.ReportError(ex.Message)));
+            }, ex => _controller?.ReportException(ex)));
         _trayIconService.MarkAllReadRequested += () => dispatcher.TryEnqueue(() =>
             AsyncHelper.SafeFireAndForget(async () =>
             {
@@ -207,7 +208,7 @@ public partial class App : Application
                 {
                     await _controller.MarkAllAsync(asDone: false);
                 }
-            }, ex => _controller?.ReportError(ex.Message)));
+            }, ex => _controller?.ReportException(ex)));
         _trayIconService.SettingsRequested += () => dispatcher.TryEnqueue(() =>
         {
             if (_exiting || _mainWindow is null) return;
@@ -248,7 +249,7 @@ public partial class App : Application
                     CabiBulkActionReport report = await client.MarkAsReadAsync(accountId, [notificationId]);
                     if (report.FirstError is not null)
                     {
-                        _controller.ReportError(report.FirstError.Message);
+                        _controller.ReportError(report.FirstError);
                     }
                     _controller.ReloadFromEngine();
                 }
@@ -267,7 +268,7 @@ public partial class App : Application
                 {
                     _mainWindow?.BringToForeground();
                 }
-            }, ex => _controller?.ReportError(ex.Message)));
+            }, ex => _controller?.ReportException(ex)));
         };
         _toastService.Initialize();
 
@@ -373,13 +374,13 @@ public partial class App : Application
 
     private void OnNotificationsCleared(IReadOnlyList<string> compositeKeys, bool hasRemainingUnread)
     {
-        if (_exiting || _toastService is null)
+        if (_exiting || _toastService is not ToastNotificationService toast)
         {
             return;
         }
 
         AsyncHelper.SafeFireAndForget(() =>
-            _toastService.WithdrawNotificationsAsync(compositeKeys, hasRemainingUnread));
+            toast.WithdrawNotificationsAsync(compositeKeys, hasRemainingUnread));
     }
 
     private bool OnTestNotificationRequested(bool playSound, int volume)

@@ -5,6 +5,7 @@ using ForgeCue.App.Views;
 using ForgeCue.Core;
 using Microsoft.UI;
 using Microsoft.UI.Composition.SystemBackdrops;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -24,6 +25,8 @@ public sealed partial class MainWindow : Window
     private readonly AppStateController _controller;
     private readonly UpdateService? _updateService;
     private readonly bool _isDemoMode;
+    private readonly DispatcherQueueTimer _searchDebounceTimer;
+    private string _pendingSearchText = string.Empty;
     private InboxPage? _inboxPage;
     private SettingsPage? _settingsPage;
     private bool _updatingNav;
@@ -49,6 +52,11 @@ public sealed partial class MainWindow : Window
         _updateService = updateService;
         _isDemoMode = isDemoMode;
         InitializeComponent();
+
+        _searchDebounceTimer = DispatcherQueue.CreateTimer();
+        _searchDebounceTimer.Interval = TimeSpan.FromMilliseconds(120);
+        _searchDebounceTimer.IsRepeating = false;
+        _searchDebounceTimer.Tick += SearchDebounceTimer_Tick;
 
         // Extend Fluent 2 Mica chrome cleanly into tall native TitleBar
         ExtendsContentIntoTitleBar = true;
@@ -197,7 +205,7 @@ public sealed partial class MainWindow : Window
             if (rightInsetPx <= 0) return;
 
             double expectedDips = rightInsetPx / scale;
-            Grid? layoutRoot = FindNamedChild<Grid>(AppTitleBar, "PART_LayoutRoot");
+            Grid? layoutRoot = AppTitleBar.FindNamedDescendant<Grid>("PART_LayoutRoot");
             if (layoutRoot is null || layoutRoot.ColumnDefinitions.Count == 0) return;
 
             ColumnDefinition? rightPadCol = layoutRoot.FindName("RightPaddingColumn") as ColumnDefinition
@@ -213,25 +221,6 @@ public sealed partial class MainWindow : Window
         {
             // Ignore if TitleBar template is not yet realized.
         }
-    }
-
-    private static T? FindNamedChild<T>(DependencyObject root, string name) where T : FrameworkElement
-    {
-        int count = VisualTreeHelper.GetChildrenCount(root);
-        for (int i = 0; i < count; i++)
-        {
-            DependencyObject child = VisualTreeHelper.GetChild(root, i);
-            if (child is T typed && string.Equals(typed.Name, name, StringComparison.Ordinal))
-            {
-                return typed;
-            }
-            T? nested = FindNamedChild<T>(child, name);
-            if (nested is not null)
-            {
-                return nested;
-            }
-        }
-        return null;
     }
 
     private void ShellRootGrid_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -268,9 +257,7 @@ public sealed partial class MainWindow : Window
     {
         if (_isClosed) return;
 
-        bool targetDimmed = isDarkDimmed && theme == ElementTheme.Dark;
-        bool dimmedChanged = targetDimmed != _isDarkDimmed;
-        _isDarkDimmed = targetDimmed;
+        _isDarkDimmed = isDarkDimmed && theme == ElementTheme.Dark;
 
         MicaKind desiredKind = _isDarkDimmed ? MicaKind.BaseAlt : MicaKind.Base;
         if (SystemBackdrop is not MicaBackdrop existingMica || existingMica.Kind != desiredKind)
@@ -278,26 +265,12 @@ public sealed partial class MainWindow : Window
             SystemBackdrop = new MicaBackdrop { Kind = desiredKind };
         }
 
-        ApplyDarkDimmedResourceOverrides(_isDarkDimmed);
-        _settingsPage?.ApplyDarkDimmedSurface(_isDarkDimmed, forceThemeReeval: false);
+        ThemePaletteManager.SetDarkDimmed(_isDarkDimmed);
+        ShellRootGrid.Background = ThemePaletteManager.GetWindowBackdropBrush(_isDarkDimmed);
 
-        // Force WinUI {ThemeResource} re-evaluation when toggling between DARK / SYSTEM(Dark) and DARK_DIMMED.
         _suppressThemeRefresh = true;
         try
         {
-            bool effectiveStaysDark =
-                (theme == ElementTheme.Dark || (theme == ElementTheme.Default && ShellRootGrid.ActualTheme == ElementTheme.Dark)) &&
-                ShellRootGrid.ActualTheme == ElementTheme.Dark;
-
-            if (dimmedChanged && effectiveStaysDark)
-            {
-                ShellRootGrid.RequestedTheme = ElementTheme.Light;
-                if (ContentFrame.Content is FrameworkElement currentPage)
-                {
-                    currentPage.RequestedTheme = ElementTheme.Light;
-                }
-            }
-
             ShellRootGrid.RequestedTheme = theme;
             AppTitleBar.RequestedTheme = theme;
             NavView.RequestedTheme = theme;
@@ -312,8 +285,6 @@ public sealed partial class MainWindow : Window
             _suppressThemeRefresh = false;
         }
 
-        _inboxPage?.ApplyDarkDimmedSurface(_isDarkDimmed);
-
         bool isDark = theme == ElementTheme.Dark ||
             (theme == ElementTheme.Default && ShellRootGrid.ActualTheme == ElementTheme.Dark);
         _controller.SetEffectiveDarkTheme(isDark, _isDarkDimmed);
@@ -325,26 +296,6 @@ public sealed partial class MainWindow : Window
         ApplySettingsNavItemLocalization();
         RefreshActivePage();
         EffectiveThemeChanged?.Invoke(theme, _isDarkDimmed);
-    }
-
-    private void ApplyDarkDimmedResourceOverrides(bool enabled)
-    {
-        if (enabled && !FluentIconHelper.IsHighContrast())
-        {
-            ShellRootGrid.Background = new SolidColorBrush(Color.FromArgb(0x66, 0x22, 0x27, 0x2E));
-            foreach ((string key, Color color) in FluentIconHelper.DarkDimmedSurfaceResources)
-            {
-                ShellRootGrid.Resources[key] = new SolidColorBrush(color);
-            }
-        }
-        else
-        {
-            ShellRootGrid.Background = new SolidColorBrush(Colors.Transparent);
-            foreach ((string key, _) in FluentIconHelper.DarkDimmedSurfaceResources)
-            {
-                ShellRootGrid.Resources.Remove(key);
-            }
-        }
     }
 
     public void ApplyConfigTheme(string? themeSlug)
@@ -363,9 +314,8 @@ public sealed partial class MainWindow : Window
     {
         if (_isClosed || _suppressThemeRefresh) return;
 
-        ApplyDarkDimmedResourceOverrides(_isDarkDimmed);
-        _inboxPage?.ApplyDarkDimmedSurface(_isDarkDimmed);
-        _settingsPage?.ApplyDarkDimmedSurface(_isDarkDimmed, forceThemeReeval: false);
+        ThemePaletteManager.SetDarkDimmed(_isDarkDimmed);
+        ShellRootGrid.Background = ThemePaletteManager.GetWindowBackdropBrush(_isDarkDimmed);
 
         bool isDark = sender.ActualTheme == ElementTheme.Dark;
         _controller.SetEffectiveDarkTheme(isDark, _isDarkDimmed);
@@ -466,7 +416,6 @@ public sealed partial class MainWindow : Window
             if (_inboxPage is not null)
             {
                 _inboxPage.RequestedTheme = ShellRootGrid.RequestedTheme;
-                _inboxPage.ApplyDarkDimmedSurface(_isDarkDimmed);
                 _inboxPage.AddAccountRequested -= OnPageAddAccountRequested;
                 _inboxPage.AddAccountRequested += OnPageAddAccountRequested;
                 _inboxPage.OpenSettingsRequested -= OnInboxOpenSettingsRequested;
@@ -476,7 +425,6 @@ public sealed partial class MainWindow : Window
         else if (_inboxPage is not null)
         {
             _inboxPage.RequestedTheme = ShellRootGrid.RequestedTheme;
-            _inboxPage.ApplyDarkDimmedSurface(_isDarkDimmed);
             _inboxPage.RefreshView();
         }
 
@@ -542,7 +490,6 @@ public sealed partial class MainWindow : Window
             _settingsPage = ContentFrame.Content as SettingsPage;
             if (_settingsPage is not null)
             {
-                _settingsPage.ApplyDarkDimmedSurface(_isDarkDimmed, forceThemeReeval: false);
                 _settingsPage.RequestedTheme = ShellRootGrid.RequestedTheme;
                 _settingsPage.BindOwnerWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
                 _settingsPage.BindUpdateService(_updateService);
@@ -554,7 +501,6 @@ public sealed partial class MainWindow : Window
         }
         else if (_settingsPage is not null)
         {
-            _settingsPage.ApplyDarkDimmedSurface(_isDarkDimmed, forceThemeReeval: false);
             _settingsPage.RequestedTheme = ShellRootGrid.RequestedTheme;
             _settingsPage.BindOwnerWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
             _settingsPage.BindUpdateService(_updateService);
@@ -585,7 +531,7 @@ public sealed partial class MainWindow : Window
     {
         AsyncHelper.SafeFireAndForget(
             OpenAddAccountDialogAsync,
-            ex => _controller.ReportError(ex.Message));
+            _controller.ReportException);
     }
 
     private void OnInboxOpenSettingsRequested()
@@ -629,7 +575,7 @@ public sealed partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            _controller.ReportError(ex.Message);
+            _controller.ReportException(ex);
         }
     }
 
@@ -646,7 +592,8 @@ public sealed partial class MainWindow : Window
             ApplyLocalizedShellChrome(loc);
         }
 
-        if (TitleSearchBox.FocusState == FocusState.Unfocused &&
+        if (!_searchDebounceTimer.IsRunning &&
+            TitleSearchBox.FocusState == FocusState.Unfocused &&
             !string.Equals(TitleSearchBox.Text, _controller.SearchQuery, StringComparison.Ordinal))
         {
             TitleSearchBox.Text = _controller.SearchQuery;
@@ -1086,6 +1033,8 @@ public sealed partial class MainWindow : Window
     private void MainWindow_Closed(object sender, WindowEventArgs args)
     {
         _isClosed = true;
+        _searchDebounceTimer.Stop();
+        _searchDebounceTimer.Tick -= SearchDebounceTimer_Tick;
         _controller.StateChanged -= RefreshShellState;
         _controller.SyncProgressUpdated -= OnSyncProgressUpdated;
         _controller.ConfigUpdated -= OnConfigUpdated;
@@ -1189,7 +1138,22 @@ public sealed partial class MainWindow : Window
         {
             AsyncHelper.SafeFireAndForget(
                 OpenAddAccountDialogAsync,
-                ex => _controller.ReportError(ex.Message));
+                _controller.ReportException);
+        }
+    }
+
+    private void SearchDebounceTimer_Tick(DispatcherQueueTimer sender, object args)
+    {
+        if (_isClosed) return;
+        ApplyDebouncedSearch(_pendingSearchText);
+    }
+
+    private void ApplyDebouncedSearch(string query)
+    {
+        _controller.SetSearchQuery(query);
+        if (ContentFrame.Content is not InboxPage)
+        {
+            ShowInbox();
         }
     }
 
@@ -1197,28 +1161,31 @@ public sealed partial class MainWindow : Window
     {
         if (args.Reason == AutoSuggestionBoxTextChangeReason.UserInput)
         {
-            _controller.SetSearchQuery(sender.Text);
-            if (ContentFrame.Content is not InboxPage)
+            _pendingSearchText = sender.Text ?? string.Empty;
+            _searchDebounceTimer.Stop();
+            if (string.IsNullOrEmpty(_pendingSearchText))
             {
-                ShowInbox();
+                ApplyDebouncedSearch(_pendingSearchText);
+            }
+            else
+            {
+                _searchDebounceTimer.Start();
             }
         }
     }
 
     private void TitleSearchBox_QuerySubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
     {
-        _controller.SetSearchQuery(args.QueryText);
-        if (ContentFrame.Content is not InboxPage)
-        {
-            ShowInbox();
-        }
+        _searchDebounceTimer.Stop();
+        _pendingSearchText = args.QueryText ?? string.Empty;
+        ApplyDebouncedSearch(_pendingSearchText);
     }
 
     private void TitleRefreshButton_Click(object sender, RoutedEventArgs e)
     {
         AsyncHelper.SafeFireAndForget(
             () => _controller.RefreshAsync(force: true),
-            ex => _controller.ReportError(ex.Message));
+            _controller.ReportException);
     }
 
     private void SearchAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
@@ -1232,7 +1199,7 @@ public sealed partial class MainWindow : Window
         args.Handled = true;
         AsyncHelper.SafeFireAndForget(
             () => _controller.RefreshAsync(force: true),
-            ex => _controller.ReportError(ex.Message));
+            _controller.ReportException);
     }
 
     private void MainWindow_Activated(object sender, WindowActivatedEventArgs args)

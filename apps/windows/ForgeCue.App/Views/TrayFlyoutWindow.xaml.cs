@@ -2,13 +2,11 @@ using System.Drawing;
 using ForgeCue.App.Services;
 using ForgeCue.App.ViewModels;
 using ForgeCue.Core;
-using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 using Windows.Graphics;
 using Windows.System;
 using Windows.Win32;
@@ -31,6 +29,7 @@ public sealed partial class TrayFlyoutWindow : Window
 
     private readonly AppStateController _controller;
     private readonly TrayIconService? _trayService;
+    private List<TrayProviderGroupViewModel> _currentGroups = [];
     private string _activeTab = "unread";
     private string? _lastLocalizedLanguage;
     private bool _isDarkTheme;
@@ -56,6 +55,8 @@ public sealed partial class TrayFlyoutWindow : Window
 
         _controller.StateChanged += OnControllerStateChanged;
         _controller.SyncProgressUpdated += OnSyncProgressUpdated;
+        _controller.RelativeTimeTicked += OnRelativeTimeTicked;
+        _controller.InFlightStateChanged += OnInFlightStateChanged;
         FlyoutRootGrid.ActualThemeChanged += FlyoutRootGrid_ActualThemeChanged;
         Activated += TrayFlyoutWindow_Activated;
         Closed += TrayFlyoutWindow_Closed;
@@ -80,20 +81,14 @@ public sealed partial class TrayFlyoutWindow : Window
         if (_isClosed) return;
 
         _requestedDarkDimmed = isDarkDimmed && theme == ElementTheme.Dark;
-        bool targetDimmed = _requestedDarkDimmed && !FluentIconHelper.IsHighContrast();
-        bool dimmedChanged = targetDimmed != _isDarkDimmed;
-        _isDarkDimmed = targetDimmed;
+        _isDarkDimmed = _requestedDarkDimmed && !FluentIconHelper.IsHighContrast();
 
-        ApplyDarkDimmedOverrides(_isDarkDimmed);
+        ThemePaletteManager.SetDarkDimmed(_isDarkDimmed);
+        FlyoutRootGrid.Background = ThemePaletteManager.GetTrayFlyoutBackdropBrush(_isDarkDimmed);
 
         _suppressThemeRefresh = true;
         try
         {
-            if (dimmedChanged && theme == ElementTheme.Dark && FlyoutRootGrid.RequestedTheme == ElementTheme.Dark)
-            {
-                FlyoutRootGrid.RequestedTheme = ElementTheme.Light;
-            }
-
             FlyoutRootGrid.RequestedTheme = theme;
             FlyoutSelectorBar.RequestedTheme = theme;
             FlyoutGroupsControl.RequestedTheme = theme;
@@ -125,29 +120,6 @@ public sealed partial class TrayFlyoutWindow : Window
             : _controller.IsDarkTheme;
     }
 
-    private void ApplyDarkDimmedOverrides(bool enabled)
-    {
-        if (enabled)
-        {
-            FlyoutRootGrid.Background = new SolidColorBrush(Windows.UI.Color.FromArgb(0xA6, 0x22, 0x27, 0x2E));
-            FlyoutRootGrid.Resources["LayerOnAcrylicFillColorDefaultBrush"] =
-                new SolidColorBrush(Windows.UI.Color.FromArgb(0xCC, 0x22, 0x27, 0x2E));
-            foreach ((string key, Windows.UI.Color color) in FluentIconHelper.DarkDimmedSurfaceResources)
-            {
-                FlyoutRootGrid.Resources[key] = new SolidColorBrush(color);
-            }
-        }
-        else
-        {
-            FlyoutRootGrid.Background = new SolidColorBrush(Colors.Transparent);
-            FlyoutRootGrid.Resources.Remove("LayerOnAcrylicFillColorDefaultBrush");
-            foreach ((string key, _) in FluentIconHelper.DarkDimmedSurfaceResources)
-            {
-                FlyoutRootGrid.Resources.Remove(key);
-            }
-        }
-    }
-
     private void FlyoutRootGrid_ActualThemeChanged(FrameworkElement sender, object args)
     {
         if (_isClosed || _suppressThemeRefresh) return;
@@ -156,7 +128,8 @@ public sealed partial class TrayFlyoutWindow : Window
         if (targetDimmed != _isDarkDimmed)
         {
             _isDarkDimmed = targetDimmed;
-            ApplyDarkDimmedOverrides(_isDarkDimmed);
+            ThemePaletteManager.SetDarkDimmed(_isDarkDimmed);
+            FlyoutRootGrid.Background = ThemePaletteManager.GetTrayFlyoutBackdropBrush(_isDarkDimmed);
         }
 
         _isDarkTheme = sender.ActualTheme == ElementTheme.Dark;
@@ -178,7 +151,8 @@ public sealed partial class TrayFlyoutWindow : Window
         if (targetDimmed != _isDarkDimmed)
         {
             _isDarkDimmed = targetDimmed;
-            ApplyDarkDimmedOverrides(_isDarkDimmed);
+            ThemePaletteManager.SetDarkDimmed(_isDarkDimmed);
+            FlyoutRootGrid.Background = ThemePaletteManager.GetTrayFlyoutBackdropBrush(_isDarkDimmed);
         }
 
         _isDarkTheme = ResolveEffectiveDarkTheme(FlyoutRootGrid.RequestedTheme);
@@ -382,6 +356,7 @@ public sealed partial class TrayFlyoutWindow : Window
         // Delegate grouping and ordering directly to Rust Core `query_groups` (no manual C# LINQ re-grouping).
         (List<TrayProviderGroupViewModel> providerGroups, int remaining) =
             _controller.QueryGroupsForFlyout(_activeTab, VisibleCardCap, isDarkOverride: _isDarkTheme);
+        _currentGroups = providerGroups;
         bool hasVisible = providerGroups.Count > 0;
 
         FlyoutGroupsControl.ItemsSource = providerGroups;
@@ -435,6 +410,33 @@ public sealed partial class TrayFlyoutWindow : Window
         RefreshItems(force: false);
     }
 
+    private void OnRelativeTimeTicked(long nowEpochMs)
+    {
+        if (_isClosed || !AppWindow.IsVisible) return;
+        foreach (TrayProviderGroupViewModel group in _currentGroups)
+        {
+            foreach (NotificationItemViewModel item in group.Items)
+            {
+                item.RefreshRelativeTime(nowEpochMs, _controller.Loc);
+            }
+        }
+    }
+
+    private void OnInFlightStateChanged(string compositeKey, bool isInFlight)
+    {
+        if (_isClosed || !AppWindow.IsVisible) return;
+        foreach (TrayProviderGroupViewModel group in _currentGroups)
+        {
+            foreach (NotificationItemViewModel item in group.Items)
+            {
+                if (string.Equals(item.CompositeKey, compositeKey, StringComparison.Ordinal))
+                {
+                    item.SetInFlight(isInFlight);
+                }
+            }
+        }
+    }
+
     private void EscapeAccelerator_Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
         if (_isClosed || _activeModalDialogCount > 0) return;
@@ -474,13 +476,13 @@ public sealed partial class TrayFlyoutWindow : Window
 
     private void SetHoverOverlayVisibility(DependencyObject? root, bool visible)
     {
-        FrameworkElement? overlay = FindChildByTag(root, "TrayRowHoverActions");
+        FrameworkElement? overlay = root.FindDescendantByTag("TrayRowHoverActions");
         if (overlay is not null)
         {
             overlay.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        if (FindChildByTag(root, "TrayCardBorder") is Border cardBorder)
+        if (root.FindDescendantByTag("TrayCardBorder") is Border cardBorder)
         {
             if (visible)
             {
@@ -490,7 +492,7 @@ public sealed partial class TrayFlyoutWindow : Window
                 }
                 else
                 {
-                    cardBorder.Background = ResolveTrayCardHoverBrush();
+                    cardBorder.Background = ThemePaletteManager.GetTrayCardHoverBrush(_isDarkTheme, _isDarkDimmed);
                 }
             }
             else
@@ -501,18 +503,6 @@ public sealed partial class TrayFlyoutWindow : Window
         }
     }
 
-    private SolidColorBrush ResolveTrayCardHoverBrush()
-    {
-        if (_isDarkDimmed)
-        {
-            return new SolidColorBrush(Windows.UI.Color.FromArgb(255, 0x32, 0x39, 0x42));
-        }
-
-        return new SolidColorBrush(_isDarkTheme
-            ? Windows.UI.Color.FromArgb(0x16, 0xFF, 0xFF, 0xFF)
-            : Windows.UI.Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF));
-    }
-
     private void TrayCard_KeyDown(object sender, KeyRoutedEventArgs e)
     {
         if (e.Key is not (VirtualKey.Enter or VirtualKey.Space))
@@ -520,7 +510,7 @@ public sealed partial class TrayFlyoutWindow : Window
             return;
         }
 
-        if (IsOriginatedInsideButton(e.OriginalSource as DependencyObject, sender as DependencyObject))
+        if ((e.OriginalSource as DependencyObject).HasAncestor<Button>(sender as DependencyObject))
         {
             return;
         }
@@ -530,39 +520,8 @@ public sealed partial class TrayFlyoutWindow : Window
             e.Handled = true;
             AsyncHelper.SafeFireAndForget(
                 () => _controller.OpenNotificationAsync(item),
-                ex => _controller.ReportError(ex.Message));
+                _controller.ReportException);
         }
-    }
-
-    private static FrameworkElement? FindChildByTag(DependencyObject? parent, string tag)
-    {
-        if (parent is null) return null;
-        int count = VisualTreeHelper.GetChildrenCount(parent);
-        for (int i = 0; i < count; i++)
-        {
-            DependencyObject child = VisualTreeHelper.GetChild(parent, i);
-            if (child is FrameworkElement fe && string.Equals(fe.Tag as string, tag, StringComparison.Ordinal))
-            {
-                return fe;
-            }
-            FrameworkElement? nested = FindChildByTag(child, tag);
-            if (nested is not null) return nested;
-        }
-        return null;
-    }
-
-    private static bool IsOriginatedInsideButton(DependencyObject? source, DependencyObject? stopAt)
-    {
-        DependencyObject? cur = source;
-        while (cur is not null && !ReferenceEquals(cur, stopAt))
-        {
-            if (cur is Button)
-            {
-                return true;
-            }
-            cur = VisualTreeHelper.GetParent(cur);
-        }
-        return false;
     }
 
     private void OnSyncProgressUpdated(CabiSyncProgress progress)
@@ -596,6 +555,8 @@ public sealed partial class TrayFlyoutWindow : Window
         _isClosed = true;
         _controller.StateChanged -= OnControllerStateChanged;
         _controller.SyncProgressUpdated -= OnSyncProgressUpdated;
+        _controller.RelativeTimeTicked -= OnRelativeTimeTicked;
+        _controller.InFlightStateChanged -= OnInFlightStateChanged;
         FlyoutRootGrid.ActualThemeChanged -= FlyoutRootGrid_ActualThemeChanged;
         Activated -= TrayFlyoutWindow_Activated;
     }
@@ -611,7 +572,7 @@ public sealed partial class TrayFlyoutWindow : Window
 
     private void TrayCard_Tapped(object sender, TappedRoutedEventArgs e)
     {
-        if (IsOriginatedInsideButton(e.OriginalSource as DependencyObject, sender as DependencyObject))
+        if ((e.OriginalSource as DependencyObject).HasAncestor<Button>(sender as DependencyObject))
         {
             return;
         }
@@ -620,7 +581,7 @@ public sealed partial class TrayFlyoutWindow : Window
         {
             AsyncHelper.SafeFireAndForget(
                 () => _controller.OpenNotificationAsync(item),
-                ex => _controller.ReportError(ex.Message));
+                _controller.ReportException);
         }
     }
 
@@ -630,7 +591,7 @@ public sealed partial class TrayFlyoutWindow : Window
         {
             AsyncHelper.SafeFireAndForget(
                 () => _controller.MarkAsReadAsync(item),
-                ex => _controller.ReportError(ex.Message));
+                _controller.ReportException);
         }
     }
 
@@ -651,7 +612,7 @@ public sealed partial class TrayFlyoutWindow : Window
                     FlyoutRootGrid.RequestedTheme,
                     _controller.IsDarkTheme,
                     _controller.IsDarkDimmed)),
-            ex => _controller.ReportError(ex.Message),
+            _controller.ReportException,
             onFinally: () => _activeModalDialogCount = Math.Max(0, _activeModalDialogCount - 1));
     }
 
@@ -661,7 +622,7 @@ public sealed partial class TrayFlyoutWindow : Window
         {
             AsyncHelper.SafeFireAndForget(
                 () => _controller.OpenNotificationAsync(item),
-                ex => _controller.ReportError(ex.Message));
+                _controller.ReportException);
         }
     }
 
@@ -669,14 +630,14 @@ public sealed partial class TrayFlyoutWindow : Window
     {
         AsyncHelper.SafeFireAndForget(
             () => _controller.MarkAllAsync(asDone: false),
-            ex => _controller.ReportError(ex.Message));
+            _controller.ReportException);
     }
 
     private void Refresh_Click(object sender, RoutedEventArgs e)
     {
         AsyncHelper.SafeFireAndForget(
             () => _controller.RefreshAsync(force: true),
-            ex => _controller.ReportError(ex.Message));
+            _controller.ReportException);
     }
 
     private void OpenMainWindow_Click(object sender, RoutedEventArgs e)
