@@ -1218,7 +1218,7 @@ ci-deb-apt-verify:
 
     cargo build --release --locked -p forgecue-cli -p forgecue-cabi
     "$JUST_BIN" build-gnome
-    "$JUST_BIN" kde-build distro build-kde stage-kde 0
+    "$JUST_BIN" kde-build distro build-kde stage-kde 1
 
     mkdir -p /tmp/debs
     "$JUST_BIN" package-deb cli "$VER" amd64 target/release/forgecue /tmp/debs

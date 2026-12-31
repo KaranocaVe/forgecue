@@ -31,6 +31,7 @@
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQmlError>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QSignalSpy>
@@ -64,6 +65,17 @@ public:
 private:
     KAboutData m_about;
 };
+
+// Upstream kirigami-addons 1.7.0 (Debian 13 / Qt 6.8.2) self-imports
+// `org.kde.kirigamiaddons.components as Components` inside MessageDialog.qml
+// and evaluates `property int dialogType: Components.MessageDialog.Success`
+// when FormCard.AboutPage instantiates its license dialogs, emitting a spurious
+// TypeError before falling back to 0 (Success).
+bool isKnownUpstreamKirigamiAddonsWarning(const QQmlError &err) {
+    const QString url = err.url().toString();
+    return url.endsWith(QStringLiteral("/org/kde/kirigamiaddons/components/MessageDialog.qml"))
+        && err.description().contains(QStringLiteral("Cannot read property 'Success' of undefined"));
+}
 
 QJsonObject makeTestNotif(
     const QString &accountId,
@@ -676,6 +688,9 @@ private Q_SLOTS:
         QStringList qmlWarnings;
         QObject::connect(&engine, &QQmlEngine::warnings, &engine, [&qmlWarnings](const QList<QQmlError> &errs) {
             for (const auto &e : errs) {
+                if (isKnownUpstreamKirigamiAddonsWarning(e)) {
+                    continue;
+                }
                 qmlWarnings.append(e.toString());
             }
         });
