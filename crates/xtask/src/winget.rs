@@ -167,7 +167,6 @@ UpgradeBehavior: install
 {release_date_line}AppsAndFeaturesEntries:
   - DisplayName: ForgeCue
     Publisher: KaranocaVe
-    DisplayVersion: {ver}
 Installers:
   - Architecture: x64
     InstallerUrl: {base_url}/ForgeCue-win-x64-Setup.exe
@@ -388,7 +387,9 @@ mod tests {
             ))
             .ok_or_else(|| "missing installer manifest".to_string())?;
         assert!(installer.contains("ReleaseDate: 2026-12-29"));
-        assert!(installer.contains("DisplayVersion: 0.6.4"));
+        assert!(installer.contains("DisplayName: ForgeCue"));
+        assert!(installer.contains("Publisher: KaranocaVe"));
+        assert!(!installer.contains("DisplayVersion:"));
         Ok(())
     }
 

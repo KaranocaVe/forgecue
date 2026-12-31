@@ -53,5 +53,5 @@ Submit the generated directories under `manifests/` to [`microsoft/winget-pkgs`]
 ## Technical Notes
 
 - **Silent installation**: Velopack's `Setup.exe` supports `--silent` for both `Silent` and `SilentWithProgress` switches and installs per-user under `%LocalAppData%\ForgeCue` (`Scope: user`).
-- **ARP reconciliation**: `AppsAndFeaturesEntries` matches Velopack's Uninstall registry keys (`DisplayName: ForgeCue`, `Publisher: KaranocaVe`, `DisplayVersion: <ver>`) so `winget list` and `winget upgrade` reconcile cleanly with Velopack's built-in updater.
+- **ARP reconciliation**: `AppsAndFeaturesEntries` matches Velopack's Uninstall registry keys (`DisplayName: ForgeCue`, `Publisher: KaranocaVe`; `DisplayVersion` is intentionally omitted per WinGet schema policy because Velopack reports the same version as `PackageVersion`) so `winget list` and `winget upgrade` reconcile cleanly with Velopack's built-in updater.
 - **CLI portable shim**: `KaranocaVe.ForgeCue.CLI` uses WinGet's native `InstallerType: zip` + `NestedInstallerType: portable` with `PortableCommandAlias: forgecue`, putting `forgecue` directly onto the user's `PATH`.
