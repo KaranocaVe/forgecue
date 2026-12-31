@@ -4,6 +4,68 @@ All notable changes to **ForgeCue** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While in `0.x`, breaking changes to the Rust SDK or FFI/C ABI contracts are documented explicitly before `1.0.0`.
 
+## [0.6.5](https://github.com/KaranocaVe/forgecue/compare/v0.6.4...v0.6.5) (2026-12-31)
+
+
+### Features
+
+* **models:** add canonical enum slugs, zero-copy query APIs, and shared presentation primitives ([4bc7423](https://github.com/KaranocaVe/forgecue/commit/4bc7423c2deda046c1355c3d9d1f2c60bd29402d))
+
+
+### Bug Fixes
+
+* **ci:** resolve Clippy must_use ExitCode, Windows Win32 import, and test CodeQL false positives ([7a2d0f4](https://github.com/KaranocaVe/forgecue/commit/7a2d0f455b7279a7eb3364490ed447274b3b3d0d))
+* **ci:** resolve zbus advisory, rustdoc/clippy lints, and WinUI import ([46d66a0](https://github.com/KaranocaVe/forgecue/commit/46d66a0dd77b5f382a2a637ce10cc00022092ee3))
+* **core:** resolve concurrency races, isolate URL secrets, async config patch, and optimize state/storage ([0ae7a3a](https://github.com/KaranocaVe/forgecue/commit/0ae7a3a5737ec3abe42b2a3486937a90775e2e4c))
+* **gnome:** resolve GTK 4/Libadwaita lifecycle, narrow layout, and GNOME HIG defects ([71c9ecd](https://github.com/KaranocaVe/forgecue/commit/71c9ecd1b37c30e536f49fc56e227176fca20140))
+* **kde:** fix Breeze Dark provider SVG tinting, Kirigami HIG, and Plasma 6 UI defects ([cf45030](https://github.com/KaranocaVe/forgecue/commit/cf45030911a8d875c5bc74fcd9f4b4e4481cbbd5))
+* **macos:** align SwiftUI inbox, popover, sheets, and HIG semantics with macOS 27 ([c74ccd0](https://github.com/KaranocaVe/forgecue/commit/c74ccd0e254c44ab0315db92ee48b47855eed775))
+* **macos:** fix VoiceOver row selection, Clear Search focus/selection, and Undo selection restore ([1cc5600](https://github.com/KaranocaVe/forgecue/commit/1cc56009178e28e8011041f354af25b3e67ba0a1))
+* **packaging:** omit redundant DisplayVersion in WinGet manifest ([43962e4](https://github.com/KaranocaVe/forgecue/commit/43962e4b4c193f9ee4cfbfafc14386d7089173ea))
+* **packaging:** replace transitional gcc-libs with libgcc/libstdc++ in Arch AUR specs ([8448bc7](https://github.com/KaranocaVe/forgecue/commit/8448bc7ba7d474a55898262856c87e20f7a4a19d))
+* **security:** migrate Linux Secret Service to secret-service 6 and GNOME to zbus 6 ([5e040e5](https://github.com/KaranocaVe/forgecue/commit/5e040e5963a7cd1dbe79c637f6417989927eb3f2))
+* **ui:** resolve macOS 27 List section overlap, narrow-window clipping, popover bleed, and cross-platform layout defects ([8c34b42](https://github.com/KaranocaVe/forgecue/commit/8c34b42c48255f5fdc0dd721d837e9e934099d3a))
+* **windows:** resolve WinUI 3 Fluent 2 UI, tray, localization, and lifecycle defects ([e86921c](https://github.com/KaranocaVe/forgecue/commit/e86921cf87e541af378e9a06125a8063c11429b5))
+
+
+### Performance Improvements
+
+* **build:** eliminate redundant builds and parallelize multi-target just recipes ([44ad170](https://github.com/KaranocaVe/forgecue/commit/44ad1702a8691a56417d06798e302866486c12bf))
+* **build:** optimize Cargo dev/release profiles and decouple forgecue-bindgen ([5917b12](https://github.com/KaranocaVe/forgecue/commit/5917b12235d6ab08c1fca44ab7f78c6cccffbca9))
+* **ci:** add CI opt-level=1, KDE ccache caching, and main-only PR cache writes ([d05c04e](https://github.com/KaranocaVe/forgecue/commit/d05c04e64618262db4d9dc143e9f96d63e098f84))
+* **ci:** add full caching, mold linking, and fast CI profiles across workflows ([1ee14d5](https://github.com/KaranocaVe/forgecue/commit/1ee14d5287f53b6e13386900450bf45c489f6ae3))
+* **ci:** parallelize Nix flake matrix, share NuGet cache, and match bindgen profile ([72ff430](https://github.com/KaranocaVe/forgecue/commit/72ff43055b513e85a01960c633ff0fc7425d80e4))
+* **linux:** fix KDE ccache isolation, enable mold linking, and streamline Nix flake ([8f569bf](https://github.com/KaranocaVe/forgecue/commit/8f569bff7644fa14f83fcdda4d47108c95fd2296))
+
+
+### Code Refactoring
+
+* **adapters:** fix ISP defaults, decompose http, add public feed redirects & bounded concurrency, remove regex ([8372619](https://github.com/KaranocaVe/forgecue/commit/8372619b8201ff92089c91342841ab56829444ad))
+* **bridge:** extract shared forgecue-bridge crate for FFI and C-ABI ([22dc181](https://github.com/KaranocaVe/forgecue/commit/22dc1818223c62e63ebc91a89ac7fc3291989218))
+* **bridge:** upgrade contract to 0.8.0, eliminate Ffi DTO mirror, modularize C-ABI, and verify C99 signatures ([8f0ed9f](https://github.com/KaranocaVe/forgecue/commit/8f0ed9f6ecf8df3aefc7daf1bcfdbb70ea846df1))
+* **core:** fix async URL migration, scheduler spin-loop, CoW stabilization, and adapter concurrency ([5799d3d](https://github.com/KaranocaVe/forgecue/commit/5799d3d05976e266b93080fd2eb131b784a9d9c8))
+* **gnome:** enable GtkListView recycling, unify action dispatch, localize ErrorKinds, and adopt forgecue-demo-server ([1eb4d34](https://github.com/KaranocaVe/forgecue/commit/1eb4d342c8141f19cba54d9ac7462f4c21990c93))
+* **gnome:** fix window/sleep/updater leaks, adopt async config & Core planner, gate demo, and split modules ([12ca4f1](https://github.com/KaranocaVe/forgecue/commit/12ca4f1efe30b1576d4fb51485fa1c3137e4fad9))
+* **kde:** adopt C-ABI 0.7.0, remove private QML & model resets, gate demo harness, and split CoreBridge/QML ([6d5d55f](https://github.com/KaranocaVe/forgecue/commit/6d5d55f6cd6e6a2dbabb0c3a47137561d91a5402))
+* **kde:** replace QVariantMap with typed model, decompose CoreBridge, complete 12-locale l10n, and adopt Bridge 0.8.0 ([0a6b393](https://github.com/KaranocaVe/forgecue/commit/0a6b393c04cc87fc996148a9602294f69fbb871b))
+* **macos:** adopt bridge 0.7.0, fix multi-account delete/leaks, localize relative times, and split views ([131cbd5](https://github.com/KaranocaVe/forgecue/commit/131cbd5ce8e877955e0c45f682460bbedf4be292))
+* **macos:** decompose AppStore coordinators, adopt Bridge 0.8.0, and replace window polling with WindowRegistry ([aeb1a51](https://github.com/KaranocaVe/forgecue/commit/aeb1a5180224ee7c3522986c6785cdc0b82e980c))
+* **models:** consolidate provider specs, harden schema/urgency, and add shared presentation/delivery models ([e51b789](https://github.com/KaranocaVe/forgecue/commit/e51b789682366d9a4b060541e065dfb3bb343806))
+* **sdk:** decompose forgecue crate, adapt async ConfigApi callers, and fix canonical URL benchmark ([88c39e1](https://github.com/KaranocaVe/forgecue/commit/88c39e139a620f1a3ac4e5d225d759f76aef48a5))
+* **windows:** adopt C-ABI 0.7.0, add CLDR plurals, gate demo harness, fix disposal/async-void, and split files ([c150d30](https://github.com/KaranocaVe/forgecue/commit/c150d3000ac679749d1fc981902875ffd265ea4e))
+* **windows:** extract headless MVVM state/diff engine, debounce search, localize ErrorKinds, and adopt Bridge 0.8.0 ([1e86bfc](https://github.com/KaranocaVe/forgecue/commit/1e86bfce7f39b7c3bd284c9d9f0129a6e558e396))
+* **xtask:** extract governance, l10n, and packaging generators into crates/xtask ([cab64ee](https://github.com/KaranocaVe/forgecue/commit/cab64ee40d4c6e9bb4ae64598bbeb045ba41b5ab))
+
+
+### Documentation
+
+* reconcile architecture, FFI, security, benchmarks, and ADRs with v0.6.4 ([f306dd2](https://github.com/KaranocaVe/forgecue/commit/f306dd273ce43bf699fc8f10dbf5b398e326bbfe))
+
+
+### Build & Packaging
+
+* fix silent ldd/SHA256 gates, add flake.lock, and unify forgecue-gnome workspace ([e27b191](https://github.com/KaranocaVe/forgecue/commit/e27b191af5ca6f2f031a14bc98423ecb5c277e3b))
+
 ## [0.6.4](https://github.com/KaranocaVe/forgecue/compare/v0.6.3...v0.6.4) (2026-12-29)
 
 
