@@ -470,6 +470,7 @@ fn check_required_governance_files(root: &Path) -> Result<(), String> {
     for required in [
         "LICENSE",
         "THIRD_PARTY_NOTICES.md",
+        "PRIVACY.md",
         "SECURITY.md",
         "CONTRIBUTING.md",
         "CODE_OF_CONDUCT.md",

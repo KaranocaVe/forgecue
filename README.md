@@ -247,7 +247,7 @@ Technical architecture, build instructions, and API references live in [`docs/`]
 - [Architecture Overview](docs/ARCHITECTURE.md) & [Design Decisions (ADRs)](docs/adr/)
 - [Build & Release Guide](docs/BUILD_AND_RELEASE.md) — building from source on macOS, Windows, and Linux
 - [Public Rust SDK API](docs/CORE_API.md) & [Adding a Custom Source Adapter](docs/ADDING_A_FORGE.md)
-- [Adding a Native Frontend](docs/ADDING_A_FRONTEND.md) · [Security Model](docs/SECURITY_MODEL.md) · [Feature Parity Matrix](docs/FEATURE_PARITY.md) · [Roadmap](docs/ROADMAP.md)
+- [Adding a Native Frontend](docs/ADDING_A_FRONTEND.md) · [Security Model](docs/SECURITY_MODEL.md) · [Privacy Policy](PRIVACY.md) · [Feature Parity Matrix](docs/FEATURE_PARITY.md) · [Roadmap](docs/ROADMAP.md)
 
 Contributions—new source adapters, platform polish, translations, and bug reports—are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 

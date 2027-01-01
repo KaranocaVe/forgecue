@@ -247,7 +247,7 @@ forgecue status --json
 - [系统架构](docs/ARCHITECTURE.md) 与 [架构决策记录（ADR）](docs/adr/)
 - [构建与发版指南](docs/BUILD_AND_RELEASE.md) — macOS、Windows 与 Linux 从源码编译说明
 - [Rust SDK 文档](docs/CORE_API.md) 与 [扩展自定义通知源](docs/ADDING_A_FORGE.md)
-- [接入新平台前端](docs/ADDING_A_FRONTEND.md) · [安全模型](docs/SECURITY_MODEL.md) · [Gitify 功能对照](docs/FEATURE_PARITY.md) · [路线图](docs/ROADMAP.md)
+- [接入新平台前端](docs/ADDING_A_FRONTEND.md) · [安全模型](docs/SECURITY_MODEL.md) · [隐私政策](PRIVACY.md) · [Gitify 功能对照](docs/FEATURE_PARITY.md) · [路线图](docs/ROADMAP.md)
 
 欢迎提交新通知源适配、界面体验改进、多语言润色与问题反馈，详情见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 

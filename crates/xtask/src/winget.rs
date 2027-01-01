@@ -189,6 +189,7 @@ PackageLocale: en-US
 Publisher: KaranocaVe
 PublisherUrl: {publisher_url}
 PublisherSupportUrl: {repo_url}/issues
+PrivacyUrl: {repo_url}/blob/main/PRIVACY.md
 Author: KaranocaVe
 PackageName: ForgeCue
 PackageUrl: {repo_url}
@@ -231,6 +232,7 @@ PackageLocale: zh-CN
 Publisher: KaranocaVe
 PublisherUrl: {publisher_url}
 PublisherSupportUrl: {repo_url}/issues
+PrivacyUrl: {repo_url}/blob/main/PRIVACY.md
 Author: KaranocaVe
 PackageName: ForgeCue
 PackageUrl: {repo_url}
@@ -296,6 +298,7 @@ PackageLocale: en-US
 Publisher: KaranocaVe
 PublisherUrl: {publisher_url}
 PublisherSupportUrl: {repo_url}/issues
+PrivacyUrl: {repo_url}/blob/main/PRIVACY.md
 Author: KaranocaVe
 PackageName: ForgeCue CLI
 PackageUrl: {repo_url}
@@ -333,6 +336,7 @@ PackageLocale: zh-CN
 Publisher: KaranocaVe
 PublisherUrl: {publisher_url}
 PublisherSupportUrl: {repo_url}/issues
+PrivacyUrl: {repo_url}/blob/main/PRIVACY.md
 Author: KaranocaVe
 PackageName: ForgeCue CLI
 PackageUrl: {repo_url}
@@ -390,6 +394,23 @@ mod tests {
         assert!(installer.contains("DisplayName: ForgeCue"));
         assert!(installer.contains("Publisher: KaranocaVe"));
         assert!(!installer.contains("DisplayVersion:"));
+
+        for locale_rel in [
+            "manifests/k/KaranocaVe/ForgeCue/0.6.4/KaranocaVe.ForgeCue.locale.en-US.yaml",
+            "manifests/k/KaranocaVe/ForgeCue/0.6.4/KaranocaVe.ForgeCue.locale.zh-CN.yaml",
+            "manifests/k/KaranocaVe/ForgeCue/CLI/0.6.4/KaranocaVe.ForgeCue.CLI.locale.en-US.yaml",
+            "manifests/k/KaranocaVe/ForgeCue/CLI/0.6.4/KaranocaVe.ForgeCue.CLI.locale.zh-CN.yaml",
+        ] {
+            let locale = files
+                .get(&PathBuf::from(locale_rel))
+                .ok_or_else(|| format!("missing locale manifest: {locale_rel}"))?;
+            assert!(
+                locale.contains(
+                    "PrivacyUrl: https://github.com/KaranocaVe/forgecue/blob/main/PRIVACY.md"
+                ),
+                "missing PrivacyUrl in {locale_rel}"
+            );
+        }
         Ok(())
     }
 
