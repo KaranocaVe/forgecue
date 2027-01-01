@@ -33,7 +33,7 @@ default-members = [
 ]
 
 [workspace.package]
-version = "0.6.5" # x-release-please-version
+version = "0.6.6" # x-release-please-version
 edition = "2024"
 rust-version = "1.89"
 license = "MIT"
@@ -68,13 +68,13 @@ cast_precision_loss = "allow"
 
 [workspace.dependencies]
 # Internal crates
-forgecue-models = { path = "crates/forgecue-models", version = "0.6.5" } # x-release-please-version
-forgecue-platform = { path = "crates/forgecue-platform", version = "0.6.5" } # x-release-please-version
-forgecue-adapters = { path = "crates/forgecue-adapters", version = "0.6.5" } # x-release-please-version
-forgecue-core = { path = "crates/forgecue-core", version = "0.6.5" } # x-release-please-version
-forgecue = { path = "crates/forgecue", version = "0.6.5" } # x-release-please-version
-forgecue-bridge = { path = "crates/forgecue-bridge", version = "0.6.5" } # x-release-please-version
-forgecue-cabi = { path = "crates/forgecue-cabi", version = "0.6.5" } # x-release-please-version
+forgecue-models = { path = "crates/forgecue-models", version = "0.6.6" } # x-release-please-version
+forgecue-platform = { path = "crates/forgecue-platform", version = "0.6.6" } # x-release-please-version
+forgecue-adapters = { path = "crates/forgecue-adapters", version = "0.6.6" } # x-release-please-version
+forgecue-core = { path = "crates/forgecue-core", version = "0.6.6" } # x-release-please-version
+forgecue = { path = "crates/forgecue", version = "0.6.6" } # x-release-please-version
+forgecue-bridge = { path = "crates/forgecue-bridge", version = "0.6.6" } # x-release-please-version
+forgecue-cabi = { path = "crates/forgecue-cabi", version = "0.6.6" } # x-release-please-version
 forgecue-demo-server = { path = "crates/forgecue-demo-server" }
 
 # Async & concurrency (minimal base features; crates opt into rt/process/signal as needed)
