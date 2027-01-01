@@ -4,6 +4,13 @@ All notable changes to **ForgeCue** are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). While in `0.x`, breaking changes to the Rust SDK or FFI/C ABI contracts are documented explicitly before `1.0.0`.
 
+## [0.6.6](https://github.com/KaranocaVe/forgecue/compare/v0.6.5...v0.6.6) (2027-01-01)
+
+
+### Documentation
+
+* **privacy:** add PRIVACY.md and include PrivacyUrl in WinGet manifests ([e2f1fbf](https://github.com/KaranocaVe/forgecue/commit/e2f1fbf7f513cc1e0fe8d20d1816df44763cbd13))
+
 ## [0.6.5](https://github.com/KaranocaVe/forgecue/compare/v0.6.4...v0.6.5) (2026-12-31)
 
 

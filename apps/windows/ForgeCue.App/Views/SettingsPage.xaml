@@ -622,7 +622,7 @@
                             <!-- x-release-please-start-version -->
                             <TextBlock
                                 x:Name="AboutVersionText"
-                                Text="Version 0.6.5"
+                                Text="Version 0.6.6"
                                 Style="{StaticResource CaptionTextBlockStyle}"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 IsTextSelectionEnabled="True"
