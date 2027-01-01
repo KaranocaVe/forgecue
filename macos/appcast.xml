@@ -1,10 +1,19 @@
-<?xml version='1.0' encoding='utf-8'?>
-<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
   <channel>
     <title>ForgeCue</title>
     <link>https://karanocave.github.io/forgecue/macos/appcast.xml</link>
     <description>ForgeCue macOS release updates.</description>
     <language>en</language>
+    <item>
+      <title>Version 0.6.5</title>
+      <pubDate>Thu, 31 Dec 2026 07:01:20 +0000</pubDate>
+      <sparkle:version>0.6.5</sparkle:version>
+      <sparkle:shortVersionString>0.6.5</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <sparkle:releaseNotesLink>https://github.com/KaranocaVe/forgecue/releases/tag/v0.6.5</sparkle:releaseNotesLink>
+      <enclosure url="https://github.com/KaranocaVe/forgecue/releases/download/v0.6.5/ForgeCue-0.6.5-macos.dmg" sparkle:edSignature="6Un6B8s4Q68PTZNNj14/Bbpc3+01Oy9IYfsl7lf/J/g6wfdGCYgWuaKhPDlJSJoc8AgPj7AV3p2AtBCfO2lGCQ==" length="22291649" type="application/octet-stream"/>
+    </item>
     <item>
       <title>Version 0.6.4</title>
       <pubDate>Tue, 29 Dec 2026 07:30:43 +0000</pubDate>
@@ -12,7 +21,7 @@
       <sparkle:shortVersionString>0.6.4</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
       <sparkle:releaseNotesLink>https://github.com/KaranocaVe/forgecue/releases/tag/v0.6.4</sparkle:releaseNotesLink>
-      <enclosure url="https://github.com/KaranocaVe/forgecue/releases/download/v0.6.4/ForgeCue-0.6.4-macos.dmg" sparkle:edSignature="MVzecdWZgdzagW98bLtK3yFqln/PcwJuFAeRZb6PwwU8uDgAjGghm2/ujzSOaqFg/oBX/CFsBxncNXDTs4iQDA==" length="19447019" type="application/octet-stream" />
+      <enclosure url="https://github.com/KaranocaVe/forgecue/releases/download/v0.6.4/ForgeCue-0.6.4-macos.dmg" sparkle:edSignature="MVzecdWZgdzagW98bLtK3yFqln/PcwJuFAeRZb6PwwU8uDgAjGghm2/ujzSOaqFg/oBX/CFsBxncNXDTs4iQDA==" length="19447019" type="application/octet-stream"/>
     </item>
     <item>
       <title>Version 0.6.3</title>
@@ -21,7 +30,7 @@
       <sparkle:shortVersionString>0.6.3</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
       <sparkle:releaseNotesLink>https://github.com/KaranocaVe/forgecue/releases/tag/v0.6.3</sparkle:releaseNotesLink>
-      <enclosure url="https://github.com/KaranocaVe/forgecue/releases/download/v0.6.3/ForgeCue-0.6.3-macos.dmg" sparkle:edSignature="0LeP4tHV/SDseZ7yxYT3uxrltP5Bk/kJ7nYqpVA9YtKZon0nUNoOqzVO2weIy/67b2MxTGh+yDoQNgaBRa6AAw==" length="18933736" type="application/octet-stream" />
+      <enclosure url="https://github.com/KaranocaVe/forgecue/releases/download/v0.6.3/ForgeCue-0.6.3-macos.dmg" sparkle:edSignature="0LeP4tHV/SDseZ7yxYT3uxrltP5Bk/kJ7nYqpVA9YtKZon0nUNoOqzVO2weIy/67b2MxTGh+yDoQNgaBRa6AAw==" length="18933736" type="application/octet-stream"/>
     </item>
     <item>
       <title>Version 0.6.2</title>
@@ -30,7 +39,7 @@
       <sparkle:shortVersionString>0.6.2</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
       <sparkle:releaseNotesLink>https://github.com/KaranocaVe/forgecue/releases/tag/v0.6.2</sparkle:releaseNotesLink>
-      <enclosure url="https://github.com/KaranocaVe/forgecue/releases/download/v0.6.2/ForgeCue-0.6.2-macos.dmg" sparkle:edSignature="++pmMtxTxeWn2pXgtsaXc6+c3RM6PwenqD3le0SXnCFIo61eJAb9szIts1PmHmArs3oCG28awdkDiz6e0PyEDg==" length="18793984" type="application/octet-stream" />
+      <enclosure url="https://github.com/KaranocaVe/forgecue/releases/download/v0.6.2/ForgeCue-0.6.2-macos.dmg" sparkle:edSignature="++pmMtxTxeWn2pXgtsaXc6+c3RM6PwenqD3le0SXnCFIo61eJAb9szIts1PmHmArs3oCG28awdkDiz6e0PyEDg==" length="18793984" type="application/octet-stream"/>
     </item>
     <item>
       <title>Version 0.6.1</title>
@@ -39,7 +48,7 @@
       <sparkle:shortVersionString>0.6.1</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
       <sparkle:releaseNotesLink>https://github.com/KaranocaVe/forgecue/releases/tag/v0.6.1</sparkle:releaseNotesLink>
-      <enclosure url="https://github.com/KaranocaVe/forgecue/releases/download/v0.6.1/ForgeCue-0.6.1-macos.dmg" sparkle:edSignature="tU9uOBJ5NEI92vmCVPoB8GOYqKAYF78YBd2FJ0nKqRTCFFB7lhWtcbDB5k9bFe4S79Zj+bg+lGpD5/3w9Yy6Cw==" length="18643633" type="application/octet-stream" />
+      <enclosure url="https://github.com/KaranocaVe/forgecue/releases/download/v0.6.1/ForgeCue-0.6.1-macos.dmg" sparkle:edSignature="tU9uOBJ5NEI92vmCVPoB8GOYqKAYF78YBd2FJ0nKqRTCFFB7lhWtcbDB5k9bFe4S79Zj+bg+lGpD5/3w9Yy6Cw==" length="18643633" type="application/octet-stream"/>
     </item>
     <item>
       <title>Version 0.6.0</title>
@@ -48,7 +57,7 @@
       <sparkle:shortVersionString>0.6.0</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
       <sparkle:releaseNotesLink>https://github.com/KaranocaVe/forgecue/releases/tag/v0.6.0</sparkle:releaseNotesLink>
-      <enclosure url="https://github.com/KaranocaVe/forgecue/releases/download/v0.6.0/ForgeCue-0.6.0-macos.dmg" sparkle:edSignature="8z8KZIh9k/YHyAWmRZH3pwVO6FZ4oZfw0aKJad0RZtB7ke2bFu+JvtuiYJlwHNelFlxDVZGb5rqR5bUuhVMIBw==" length="18625477" type="application/octet-stream" />
+      <enclosure url="https://github.com/KaranocaVe/forgecue/releases/download/v0.6.0/ForgeCue-0.6.0-macos.dmg" sparkle:edSignature="8z8KZIh9k/YHyAWmRZH3pwVO6FZ4oZfw0aKJad0RZtB7ke2bFu+JvtuiYJlwHNelFlxDVZGb5rqR5bUuhVMIBw==" length="18625477" type="application/octet-stream"/>
     </item>
   </channel>
 </rss>
